@@ -111,6 +111,8 @@ bool CGameSettings::Load(const char * path)
 
 	ConfigPath = filepath;
 
+	RestoreSafeFile(filepath);
+
 	FILE *file = fopen(filepath, "r");
 	if (!file) return false;
 
@@ -175,7 +177,7 @@ bool CGameSettings::Save()
 	if(ptr)
 		ptr[0] = 0;
 
-	FILE * f = fopen(ConfigPath.c_str(), "w");
+	FILE * f = OpenSafeFile(ConfigPath.c_str());
 	if (!f) return false;
 
 	fprintf(f, "# USB Loader GX R%s - Individual game settings file\n", LOADER_REV);
@@ -255,9 +257,8 @@ bool CGameSettings::Save()
 		fprintf(f, "Locked:%d;\n", GameList[i].Locked);
 	}
 	fprintf(f, "# END\n");
-	fclose(f);
 
-	return true;
+	return CloseSafeFile(f, ConfigPath.c_str());
 }
 
 bool CGameSettings::SetSetting(GameCFG & game, const char *name, const char *value)

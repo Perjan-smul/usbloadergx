@@ -546,7 +546,7 @@ int FeatureSettingsMenu::GetMenuInternal()
 						// install error - Try to cleanup any partially installed WAD data
 						WindowPrompt(tr("EmuNAND WAD Manager"), tr("Install error - Cleaning incomplete data."), tr( "OK" ));
 						//gprintf("Error   : %s\n", wadpath);
-						wadFile.UnInstall(Settings.NandEmuChanPath);
+						wadFile.CleanupInstall(Settings.NandEmuChanPath);
 					}
 				}
 				else if(choice == 2) // File uninstall
@@ -585,7 +585,7 @@ int FeatureSettingsMenu::GetMenuInternal()
 							else 	// install error - Try to cleanup any partially installed wad data
 							{
 								//gprintf("Error   : %s\n", wadList->GetFilepath(i));
-								wadFile.UnInstall(Settings.NandEmuChanPath);
+								wadFile.CleanupInstall(Settings.NandEmuChanPath);
 							}
 						}
 					}

@@ -19,6 +19,7 @@
 #define EXECUTE_ADDR ((u8 *)0x92000000)
 #define BOOTER_ADDR ((u8 *)0x93000000)
 #define ARGS_ADDR ((u8 *)0x93200000)
+#define MAX_HOMEBREW_SIZE ((u32)(BOOTER_ADDR - EXECUTE_ADDR))
 
 typedef void (*entrypoint)(void);
 extern "C"
@@ -46,6 +47,10 @@ void AddBootArgument(const char *argv, unsigned int size)
 
 int CopyHomebrewMemory(u8 *temp, u32 pos, u32 len)
 {
+	//! Don't overwrite the booter and the arguments
+	if (pos > MAX_HOMEBREW_SIZE || len > MAX_HOMEBREW_SIZE - pos)
+		return -1;
+
 	homebrewsize += len;
 	memcpy((homebrewbuffer) + pos, temp, len);
 

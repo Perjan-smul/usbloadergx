@@ -105,6 +105,12 @@ void GameList::RemovePartition(int part)
 
 	if (FullGameList.size() > 0)
 		FilterList();
+	else
+	{
+		//! These would point to removed games
+		FilteredList.clear();
+		EnabledGameList.clear();
+	}
 }
 
 int GameList::InternalReadList(int part)

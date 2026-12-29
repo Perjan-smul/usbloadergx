@@ -213,6 +213,7 @@ s32 Enable_Emu(int selection)
 	if (ret < 0)
 	{
 		gprintf(" ERROR Enable! (ret = %d)\n", ret);
+		Nand_Unmount(ndev);
 		return ret;
 	}
 	mounted = selection;
@@ -252,7 +253,7 @@ void Set_Path(const char* p)
 		path[i] = p[i];
 		i++;
 	}
-	while(path[i-1] == '/')
+	while(i > 0 && path[i-1] == '/')
 	{
 		path[i-1] = '\0';
 		--i;

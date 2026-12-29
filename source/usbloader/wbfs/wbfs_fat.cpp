@@ -108,11 +108,14 @@ wbfs_disc_t *Wbfs_Fat::OpenDisc(u8 *discid)
 			return NULL;
 		wbfs_disc_t *iso_file = (wbfs_disc_t *)calloc(1, sizeof(wbfs_disc_t));
 		if (iso_file == NULL)
+		{
+			close(fd);
 			return NULL;
+		}
 		// Mark with a special wbfs_part
 		wbfs_iso_file.wbfs_sec_sz = hdd_sector_size[usbport];
 		iso_file->p = &wbfs_iso_file;
-		iso_file->header = (wbfs_disc_info_t *)malloc(sizeof(wbfs_disc_info_t));
+		iso_file->header = (wbfs_disc_info_t *)calloc(1, sizeof(wbfs_disc_info_t));
 		if (!iso_file->header)
 		{
 			free(iso_file);

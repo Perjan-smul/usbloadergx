@@ -70,6 +70,8 @@ bool CGameCategories::Load(std::string filepath)
 
 	clear();
 
+	RestoreSafeFile(filepath.c_str());
+
 	pugi::xml_document xmlDoc;
 	pugi::xml_parse_result result = xmlDoc.load_file(filepath.c_str());
 	if (!result)
@@ -119,7 +121,7 @@ bool CGameCategories::Load(std::string filepath)
 bool CGameCategories::Save()
 {
 	char filepath[300];
-	snprintf(filepath, sizeof(filepath), configPath.c_str());
+	snprintf(filepath, sizeof(filepath), "%s", configPath.c_str());
 
 	char *ptr = strrchr(filepath, '/');
 	if (ptr)
@@ -182,9 +184,15 @@ bool CGameCategories::Save()
 
 	ShowProgress(tr("Writing GXGameCategories.xml"), tr("Please wait..."), 0, progressSize, progressSize, false, true);
 
-	xmlDoc.save_file(configPath.c_str());
+	std::string tmpPath = configPath + ".tmp";
+	bool saved = xmlDoc.save_file(tmpPath.c_str());
+	if (saved)
+		saved = ReplaceWithTempFile(configPath.c_str());
+	else
+		remove(tmpPath.c_str());
+
 	ProgressStop();
-	return true;
+	return saved;
 }
 
 bool CGameCategories::ValidVersion(pugi::xml_node revisionNode)
@@ -204,7 +212,7 @@ bool CGameCategories::SetCategory(const char *gameID, unsigned int id)
 		return false;
 
 	char gameID6[7];
-	snprintf(gameID6, sizeof(gameID6), gameID);
+	snprintf(gameID6, sizeof(gameID6), "%s", gameID);
 
 	std::string stringGameID(gameID6);
 
