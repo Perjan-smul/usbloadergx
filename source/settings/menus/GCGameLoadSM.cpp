@@ -170,9 +170,9 @@ GCGameLoadSM::~GCGameLoadSM()
 void GCGameLoadSM::SetDefaultConfig()
 {
 	char id[7];
-	snprintf(id, sizeof(id), GameConfig.id);
+	snprintf(id, sizeof(id), "%s", GameConfig.id);
 	GameSettings.SetDefault(GameConfig);
-	snprintf(GameConfig.id, sizeof(GameConfig.id), id);
+	snprintf(GameConfig.id, sizeof(GameConfig.id), "%s", id);
 }
 
 void GCGameLoadSM::SetOptionNames()
@@ -924,7 +924,7 @@ int GCGameLoadSM::GetMenuInternal()
 	else if (currentGCmode == GC_MODE_NINTENDONT && ret == ++Idx)
 	{
 		char entered[100];
-		snprintf(entered, sizeof(entered), GameConfig.NINLoaderPath.c_str());
+		snprintf(entered, sizeof(entered), "%s", GameConfig.NINLoaderPath.c_str());
 
 		HaltGui();
 		GuiWindow * parent = (GuiWindow *) parentElement;

@@ -234,12 +234,12 @@ int ParentalControlSM::GetMenuInternal()
 	{
 		char entered[20];
 		SetState(STATE_DISABLED);
-		snprintf(entered, sizeof(entered), Settings.unlockCode);
+		snprintf(entered, sizeof(entered), "%s", Settings.unlockCode);
 		int result = OnScreenKeyboard(entered, 20, 0);
 		SetState(STATE_DEFAULT);
 		if (result == 1)
 		{
-			snprintf(Settings.unlockCode, sizeof(Settings.unlockCode), entered);
+			snprintf(Settings.unlockCode, sizeof(Settings.unlockCode), "%s", entered);
 			WindowPrompt(tr( "Password Changed" ), tr( "Password has been changed" ), tr( "OK" ));
 		}
 	}

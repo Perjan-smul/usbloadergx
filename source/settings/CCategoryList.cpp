@@ -86,6 +86,8 @@ void CCategoryList::RemoveCategory(const std::string &name)
 		if(strcasecmp(name.c_str(), itr->second.c_str()) == 0)
 		{
 			nameList.erase(itr);
+			//! The iterator could point to the removed category
+			goToFirst();
 			break;
 		}
 	}
@@ -96,7 +98,11 @@ void CCategoryList::RemoveCategory(unsigned int id)
 	std::map<unsigned int, std::string>::iterator itr = nameList.find(id);
 
 	if(itr != nameList.end())
+	{
 		nameList.erase(itr);
+		//! The iterator could point to the removed category
+		goToFirst();
+	}
 }
 
 bool CCategoryList::findCategory(const std::string &name)

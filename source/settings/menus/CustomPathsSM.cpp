@@ -280,13 +280,13 @@ int CustomPathsSM::GetMenuInternal()
 	else if (ret == ++Idx)
 	{
 		char oldPath[sizeof(Settings.NandEmuPath)];
-		snprintf(oldPath, sizeof(oldPath), Settings.NandEmuPath);
+		snprintf(oldPath, sizeof(oldPath), "%s", Settings.NandEmuPath);
 
 		titleTxt->SetText(tr( "EmuNAND Save Path" ));
 		ChangePath(Settings.NandEmuPath, sizeof(Settings.NandEmuPath));
 		if(strncasecmp(DeviceHandler::PathToFSName(Settings.NandEmuPath), "FAT", 3) != 0)
 		{
-			snprintf(Settings.NandEmuPath, sizeof(Settings.NandEmuPath), oldPath);
+			snprintf(Settings.NandEmuPath, sizeof(Settings.NandEmuPath), "%s", oldPath);
 			WindowPrompt(tr("Error:"), tr("NAND emulation only works on FAT/FAT32 partitions!"), tr("OK"));
 		}
 	}
@@ -295,13 +295,13 @@ int CustomPathsSM::GetMenuInternal()
 	else if (ret == ++Idx)
 	{
 		char oldPath[sizeof(Settings.NandEmuChanPath)];
-		snprintf(oldPath, sizeof(oldPath), Settings.NandEmuChanPath);
+		snprintf(oldPath, sizeof(oldPath), "%s", Settings.NandEmuChanPath);
 
 		titleTxt->SetText(tr( "EmuNAND Channel Path" ));
 		int result = ChangePath(Settings.NandEmuChanPath, sizeof(Settings.NandEmuChanPath));
 		if(strncasecmp(DeviceHandler::PathToFSName(Settings.NandEmuChanPath), "FAT", 3) != 0)
 		{
-			snprintf(Settings.NandEmuChanPath, sizeof(Settings.NandEmuChanPath), oldPath);
+			snprintf(Settings.NandEmuChanPath, sizeof(Settings.NandEmuChanPath), "%s", oldPath);
 			WindowPrompt(tr("Error:"), tr("NAND emulation only works on FAT/FAT32 partitions!"), tr("OK"));
 		}
 		else if(result == 1)
@@ -380,7 +380,7 @@ int CustomPathsSM::GetMenuInternal()
 int CustomPathsSM::ChangePath(char * SettingsPath, int SizeOfPath)
 {
 	char entered[300];
-	snprintf(entered, sizeof(entered), SettingsPath);
+	snprintf(entered, sizeof(entered), "%s", SettingsPath);
 
 	HaltGui();
 	GuiWindow * parent = (GuiWindow *) parentElement;
@@ -399,7 +399,7 @@ int CustomPathsSM::ChangePath(char * SettingsPath, int SizeOfPath)
 		if (entered[strlen(entered)-1] != '/')
 			strcat(entered, "/");
 
-		snprintf(SettingsPath, SizeOfPath, entered);
+		snprintf(SettingsPath, SizeOfPath, "%s", entered);
 		WindowPrompt(tr( "Path Changed" ), 0, tr( "OK" ));
 	}
 
