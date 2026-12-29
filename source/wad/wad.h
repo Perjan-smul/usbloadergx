@@ -45,6 +45,8 @@ public:
 	void Close(void);
 	bool Install(const char *installpath);
 	bool UnInstall(const char *installpath);
+	//! Clean up after a failed or canceled install, a title that was already installed is kept
+	bool CleanupInstall(const char *installpath);
 	void SetPrompt(bool choice) { showPrompt = choice; };
 private:
 	bool InstallContents(const char *installpath);
@@ -60,6 +62,7 @@ private:
 	u32 content_map_size;
 	u32 content_start;
 	bool showPrompt;
+	bool titleExisted;
 };
 
 #endif

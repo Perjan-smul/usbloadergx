@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <malloc.h>
 #include <string.h>
+#include <string>
 #include "prompts/ProgressWindow.h"
 #include "FileOperations/fileops.h"
 #include "language/gettext.h"
@@ -47,7 +48,7 @@ Wad::Wad(const char *wadpath, bool prompt)
 	: pFile(0), header(0),
 	  p_tik(0), p_tmd(0),
 	  content_map(0), content_map_size(0),
-	  content_start(0)
+	  content_start(0), titleExisted(true)
 {
 	showPrompt = prompt;
 	Open(wadpath);
@@ -201,6 +202,15 @@ bool Wad::UnInstall(const char *installpath)
 	return result;
 }
 
+bool Wad::CleanupInstall(const char *installpath)
+{
+	// Never remove the savegames of a title that was already there
+	if(titleExisted)
+		return true;
+
+	return UnInstall(installpath);
+}
+
 bool Wad::Install(const char *installpath)
 {
 	if(!installpath || !pFile || !header || !p_tmd || !p_tik)
@@ -209,6 +219,13 @@ bool Wad::Install(const char *installpath)
 	char filepath[1024];
 	u8 title_key[16];
 	tmd *tmd_data = (tmd *) SIGNATURE_PAYLOAD((signed_blob *) p_tmd);
+
+	// Check if the title is already installed or has savegames
+	snprintf(filepath, sizeof(filepath), "%s/title/%08x/%08x", installpath, (unsigned int) (tmd_data->title_id >> 32), (unsigned int) tmd_data->title_id);
+	titleExisted = CheckFile(filepath);
+	snprintf(filepath, sizeof(filepath), "%s/ticket/%08x/%08x.tik", installpath, (unsigned int) (tmd_data->title_id >> 32), (unsigned int) tmd_data->title_id);
+	if(CheckFile(filepath))
+		titleExisted = true;
 
 	// Create necessary folders if not existing
 	snprintf(filepath, sizeof(filepath), "%s/ticket/%08x/", installpath, (unsigned int) (tmd_data->title_id >> 32));
@@ -219,16 +236,6 @@ bool Wad::Install(const char *installpath)
 
 	snprintf(filepath, sizeof(filepath), "%s/title/%08x/%08x/data/", installpath, (unsigned int) (tmd_data->title_id >> 32), (unsigned int) tmd_data->title_id);
 	CreateSubfolder(filepath);
-
-	// Write ticket file
-	snprintf(filepath, sizeof(filepath), "%s/ticket/%08x/%08x.tik", installpath, (unsigned int) (tmd_data->title_id >> 32), (unsigned int) tmd_data->title_id);
-	if(!WriteFile(filepath, p_tik, header->tik_len))
-		return false;
-
-	// Write tmd file
-	snprintf(filepath, sizeof(filepath), "%s/title/%08x/%08x/content/title.tmd", installpath, (unsigned int) (tmd_data->title_id >> 32), (unsigned int) tmd_data->title_id);
-	if(!WriteFile(filepath, p_tmd, header->tmd_len))
-		return false;
 
 	// Get title key and prepare decryption
 	_decrypt_title_key(p_tik, title_key);
@@ -248,6 +255,17 @@ bool Wad::Install(const char *installpath)
 	if(!result)
 		return false;
 
+	// The ticket and tmd are written last, so an existing title stays usable if the install fails
+	// Write ticket file
+	snprintf(filepath, sizeof(filepath), "%s/ticket/%08x/%08x.tik", installpath, (unsigned int) (tmd_data->title_id >> 32), (unsigned int) tmd_data->title_id);
+	if(!WriteFile(filepath, p_tik, header->tik_len))
+		return false;
+
+	// Write tmd file
+	snprintf(filepath, sizeof(filepath), "%s/title/%08x/%08x/content/title.tmd", installpath, (unsigned int) (tmd_data->title_id >> 32), (unsigned int) tmd_data->title_id);
+	if(!WriteFile(filepath, p_tmd, header->tmd_len))
+		return false;
+
 	// Update /sys/uid.sys
 	if(!SetTitleUID(installpath, tmd_data->title_id))
 		return false;
@@ -257,7 +275,7 @@ bool Wad::Install(const char *installpath)
 
 bool Wad::WriteFile(const char *filepath, u8 *buffer, u32 len)
 {
-	FILE *f = fopen(filepath, "wb");
+	FILE *f = OpenSafeFile(filepath);
 	if(!f)
 	{
 		if(showPrompt)
@@ -266,7 +284,7 @@ bool Wad::WriteFile(const char *filepath, u8 *buffer, u32 len)
 	}
 
 	u32 write = fwrite(buffer, 1, len, f);
-	if(fclose(f) != 0)
+	if(!CloseSafeFile(f, filepath))
 		write = 0;
 
 	if(write != len && showPrompt)
@@ -342,8 +360,9 @@ bool Wad::InstallContents(const char *installpath)
 			snprintf(filepath, sizeof(filepath), "%s/title/%08x/%08x/content/%08x.app", installpath, (unsigned int) (tmd_data->title_id >> 32), (unsigned int) tmd_data->title_id, (unsigned int) content->cid);
 		}
 
-		// Create file
-		FILE *fp = fopen(filepath, "wb");
+		// Create a temporary file, it replaces an existing content if it's complete
+		std::string tmpPath = std::string(filepath) + ".tmp";
+		FILE *fp = OpenSafeFile(filepath);
 		if(!fp)
 		{
 			if(showPrompt)
@@ -366,6 +385,7 @@ bool Wad::InstallContents(const char *installpath)
 			if(inbuf) free(inbuf);
 			if(outbuf) free(outbuf);
 			fclose(fp);
+			remove(tmpPath.c_str());
 			return false;
 		}
 
@@ -416,7 +436,14 @@ bool Wad::InstallContents(const char *installpath)
 		// done
 		free(inbuf);
 		free(outbuf);
-		fclose(fp);
+
+		if(userCanceled || done < len)
+		{
+			fclose(fp);
+			remove(tmpPath.c_str());
+		}
+		else if(!CloseSafeFile(fp, filepath))
+			done = 0;
 
 		// update progress variable
 		totalDone += len;
