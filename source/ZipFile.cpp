@@ -38,6 +38,7 @@
 #include "FileOperations/fileops.h"
 #include "ZipFile.h"
 #include "language/gettext.h"
+#include "utils/StringTools.h"
 
 ZipFile::ZipFile(const char *filepath)
 {
@@ -59,18 +60,20 @@ bool ZipFile::FindFile(const char *file)
 {
 	if (!File) return false;
 
-	char filename[MAXPATHLEN];
+	char filename[MAXPATHLEN] = {0};
 
 	int ret = unzGoToFirstFile(File);
 	if (ret != UNZ_OK) return false;
 
 	do
 	{
-		if(unzGetCurrentFileInfo(File, &cur_file_info, filename, sizeof(filename), NULL, 0, NULL, 0) != UNZ_OK)
+		if(unzGetCurrentFileInfo(File, &cur_file_info, filename, sizeof(filename) - 1, NULL, 0, NULL, 0) != UNZ_OK)
 			continue;
 
 		const char *realfilename = strrchr(filename, '/');
-		if(!realfilename || strlen(realfilename) == 0)
+		if(realfilename)
+			realfilename++;
+		else
 			realfilename = filename;
 
 		if(strcasecmp(realfilename, file) == 0)
@@ -85,14 +88,14 @@ bool ZipFile::FindFilePart(const char *partfilename, std::string &realname)
 {
 	if (!File) return false;
 
-	char filename[256];
+	char filename[256] = {0};
 
 	int ret = unzGoToFirstFile(File);
 	if (ret != UNZ_OK) return false;
 
 	do
 	{
-		if(unzGetCurrentFileInfo(File, &cur_file_info, filename, sizeof(filename), NULL, 0, NULL, 0) != UNZ_OK)
+		if(unzGetCurrentFileInfo(File, &cur_file_info, filename, sizeof(filename) - 1, NULL, 0, NULL, 0) != UNZ_OK)
 			continue;
 
 		if(strcasestr(filename, partfilename) != 0)
@@ -110,81 +113,99 @@ bool ZipFile::ExtractAll(const char *dest)
 {
 	if (!File) return false;
 
-	bool Stop = false;
-
-	u32 blocksize = 1024 * 50;
+	const u32 blocksize = 1024 * 50;
 	u8 *buffer = new (std::nothrow) u8[blocksize];
 	if (!buffer) return false;
 
+	bool result = true;
 	char writepath[MAXPATHLEN];
-	char filename[256];
-	memset(filename, 0, sizeof(filename));
+	char filename[256] = {0};
 
 	int ret = unzGoToFirstFile(File);
-	if (ret != UNZ_OK) Stop = true;
+	if (ret != UNZ_OK) result = false;
 
 	ProgressCancelEnable(true);
 
-	while (!Stop)
+	for (; ret == UNZ_OK; ret = unzGoToNextFile(File))
 	{
-		if (unzGetCurrentFileInfo(File, &cur_file_info, filename, sizeof(filename), NULL, 0, NULL, 0) != UNZ_OK) Stop
-				= true;
-
-		if (!Stop && filename[strlen(filename) - 1] != '/')
+		memset(filename, 0, sizeof(filename));
+		if (unzGetCurrentFileInfo(File, &cur_file_info, filename, sizeof(filename) - 1, NULL, 0, NULL, 0) != UNZ_OK)
 		{
-			u32 uncompressed_size = cur_file_info.uncompressed_size;
-
-			u32 done = 0;
-			char *pointer = NULL;
-
-			ret = unzOpenCurrentFile(File);
-
-			snprintf(writepath, sizeof(writepath), "%s/%s", dest, filename);
-
-			pointer = strrchr(writepath, '/');
-			int position = pointer - writepath + 2;
-
-			char temppath[strlen(writepath)];
-			snprintf(temppath, position, "%s", writepath);
-
-			CreateSubfolder(temppath);
-
-			if (ret == UNZ_OK)
-			{
-				FILE *pfile = fopen(writepath, "wb");
-
-				do
-				{
-					if(ProgressCanceled()) {
-						Stop = true;
-						break;
-					}
-					ShowProgress(tr( "Extracting files..." ), 0, pointer + 1, done, uncompressed_size, true, false);
-
-					if (uncompressed_size - done < blocksize) blocksize = uncompressed_size - done;
-
-					ret = unzReadCurrentFile(File, buffer, blocksize);
-
-					if (ret == 0) break;
-
-					fwrite(buffer, 1, blocksize, pfile);
-
-					done += ret;
-
-				} while (done < uncompressed_size);
-
-				fclose(pfile);
-				unzCloseCurrentFile(File);
-			}
+			result = false;
+			break;
 		}
-		if (unzGoToNextFile(File) != UNZ_OK) Stop = true;
+
+		// Never write outside of the destination directory
+		if (!isSafeArchivePath(filename))
+		{
+			result = false;
+			continue;
+		}
+
+		// Directories are created when their files are extracted
+		if (filename[strlen(filename) - 1] == '/')
+			continue;
+
+		snprintf(writepath, sizeof(writepath), "%s/%s", dest, filename);
+
+		char *pointer = strrchr(writepath, '/');
+		*pointer = '\0';
+		CreateSubfolder(writepath);
+		*pointer = '/';
+
+		if (unzOpenCurrentFile(File) != UNZ_OK)
+		{
+			result = false;
+			continue;
+		}
+
+		FILE *pfile = fopen(writepath, "wb");
+		if (!pfile)
+		{
+			unzCloseCurrentFile(File);
+			result = false;
+			continue;
+		}
+
+		u32 uncompressed_size = cur_file_info.uncompressed_size;
+		u32 done = 0;
+		bool success = false;
+
+		while (!ProgressCanceled())
+		{
+			ShowProgress(tr( "Extracting files..." ), 0, pointer + 1, done, uncompressed_size, true, false);
+
+			int read = unzReadCurrentFile(File, buffer, blocksize);
+			if (read <= 0)
+			{
+				success = (read == 0 && done == uncompressed_size);
+				break;
+			}
+
+			if (fwrite(buffer, 1, read, pfile) != (size_t) read)
+				break;
+
+			done += read;
+		}
+
+		if (fclose(pfile) != 0)
+			success = false;
+		if (unzCloseCurrentFile(File) != UNZ_OK)
+			success = false;
+
+		if (!success)
+		{
+			// Canceled, damaged zip or a full disk. Don't leave an incomplete file behind
+			RemoveFile(writepath);
+			result = false;
+			break;
+		}
 	}
 
 	delete[] buffer;
-	buffer = NULL;
 
 	ProgressStop();
 	ProgressCancelEnable(false);
 
-	return true;
+	return result;
 }

@@ -87,6 +87,9 @@ u32 getipbynamecached(char *domain)
 	}
 	LWP_MutexUnlock(dns_mutex);
 	u32 ip = getipbyname(domain);
+	//Don't cache a failed lookup, otherwise it can't be retried
+	if (ip == 0)
+		return 0;
 	LWP_MutexLock(dns_mutex);
 
 	//No cache of this domain could be found, create a cache node and add it to the front of the cache

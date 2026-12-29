@@ -96,7 +96,7 @@ bool DirList::LoadPath(std::string &folderpath, const char *filter, u32 flags, s
 		if(stat(filename, st) != 0)
 			continue;
 
-		snprintf(filename, MAXPATHLEN, dirent->d_name);
+		snprintf(filename, MAXPATHLEN, "%s", dirent->d_name);
 
 		if(st->st_mode & S_IFDIR)
 		{
@@ -189,13 +189,10 @@ static bool SortCallback(const FileInfos & f1, const FileInfos & f2)
 	if(f1.isDir && !(f2.isDir)) return true;
 	if(!(f1.isDir) && f2.isDir) return false;
 
-	if(f1.FilePath && !f2.FilePath) return true;
 	if(!f1.FilePath) return false;
+	if(!f2.FilePath) return true;
 
-	if(strcasecmp(f1.FilePath, f2.FilePath) > 0)
-		return false;
-
-	return true;
+	return strcasecmp(f1.FilePath, f2.FilePath) < 0;
 }
 
 void DirList::SortList()

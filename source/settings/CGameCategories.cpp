@@ -234,7 +234,7 @@ bool CGameCategories::ReplaceCategory(const char *gameID, unsigned int id)
 		return false;
 
 	char gameID6[7];
-	snprintf(gameID6, sizeof(gameID6), gameID);
+	snprintf(gameID6, sizeof(gameID6), "%s", gameID);
 
 	List[std::string(gameID6)] = defaultCategory;
 	List[std::string(gameID6)].push_back(id);
