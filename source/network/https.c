@@ -12,7 +12,6 @@
 #include "settings/ProxySettings.h"
 #include "utils/base64.h"
 
-u8 loop;
 WOLFSSL_SESSION *session;
 
 int https_write(HTTP_INFO *httpinfo, char *buffer, int len, bool proxy)
@@ -176,8 +175,10 @@ bool read_chunked(HTTP_INFO *httpinfo, struct download *buffer, size_t start_pos
             gprintf("Increased buffer size\n");
 #endif
             capacity *= 2;
-            buffer->data = MEM2_realloc(buffer->data, capacity);
-            if (!buffer->data) // A custom theme is using too much memory
+            char *data = MEM2_realloc(buffer->data, capacity);
+            if (data)
+                buffer->data = data;
+            else // A custom theme is using too much memory
             {
 #ifdef DEBUG_NETWORK
                 gprintf("Out of memory!\n");
@@ -200,7 +201,6 @@ bool read_chunked(HTTP_INFO *httpinfo, struct download *buffer, size_t start_pos
         start_pos += rsize;
     } while (pret == -2);
     buffer->size = start_pos;
-    buffer->data = MEM2_realloc(buffer->data, buffer->size);
     return true;
 }
 
@@ -225,8 +225,10 @@ bool read_all(HTTP_INFO *httpinfo, struct download *buffer, size_t start_pos)
             gprintf("Increased buffer size\n");
 #endif
             capacity *= 2;
-            buffer->data = MEM2_realloc(buffer->data, capacity);
-            if (!buffer->data) // A custom theme is using too much memory
+            char *data = MEM2_realloc(buffer->data, capacity);
+            if (data)
+                buffer->data = data;
+            else // A custom theme is using too much memory
             {
 #ifdef DEBUG_NETWORK
                 gprintf("Out of memory!\n");
@@ -242,7 +244,6 @@ bool read_all(HTTP_INFO *httpinfo, struct download *buffer, size_t start_pos)
         start_pos += ret;
     };
     buffer->size = start_pos;
-    buffer->data = MEM2_realloc(buffer->data, buffer->size);
     return (buffer->content_length > 0 && buffer->content_length == start_pos);
 }
 
@@ -311,7 +312,7 @@ bool connect_proxy(HTTP_INFO *httpinfo, char *host, char *username, char *passwo
         len = snprintf(request, sizeof(request),
                        "CONNECT %s:%i HTTP/1.1\r\nUser-Agent: curl/8.12.1\r\n\r\n",
                        host, httpinfo->use_https ? 443 : 80);
-    if (len > 0 && https_write(httpinfo, request, len, true) != len)
+    if (len <= 0 || len >= (int)sizeof(request) || https_write(httpinfo, request, len, true) != len)
         return false;
     if (get_response(httpinfo, &response, true))
     {
@@ -362,7 +363,7 @@ int connect(char *host, u16 port)
     return -ETIMEDOUT;
 }
 
-void downloadfile(const char *url, struct download *buffer)
+static void download_url(const char *url, struct download *buffer, int redirects)
 {
     HTTP_INFO httpinfo = {0};
     // Always reset the size due to the image downloader looping
@@ -526,6 +527,12 @@ void downloadfile(const char *url, struct download *buffer)
                    "Pragma: no-cache\r\n"
                    "Cache-Control: no-cache\r\n\r\n",
                    buffer->gametdbcheck ? "HEAD" : "GET", path, host, LOADER_REV);
+    // Never send a truncated request
+    if (len <= 0 || len >= (int)sizeof(request))
+    {
+        https_close(&httpinfo);
+        return;
+    }
     if ((ret = https_write(&httpinfo, request, len, false)) != len)
     {
 #ifdef DEBUG_NETWORK
@@ -554,25 +561,22 @@ void downloadfile(const char *url, struct download *buffer)
     if (response.status == 301 || response.status == 302)
     {
         https_close(&httpinfo);
-        if (loop == REDIRECT_LIMIT)
+        if (redirects >= REDIRECT_LIMIT)
         {
 #ifdef DEBUG_NETWORK
             gprintf("Reached redirect limit\n");
 #endif
             return;
         }
-        loop++;
         char location[2049];
         if (!get_header_value(response.headers, response.num_headers, location, sizeof(location), "location"))
             return;
 #ifdef DEBUG_NETWORK
-        gprintf("Redirect #%i - %s\n", loop, location);
+        gprintf("Redirect #%i - %s\n", redirects + 1, location);
 #endif
-        downloadfile(location, buffer);
+        download_url(location, buffer, redirects + 1);
         return;
     }
-    // It's not 301 or 302, so reset the loop
-    loop = 0;
     // Exit if it's a GameTDB HEAD request
     if (buffer->gametdbcheck)
     {
@@ -584,6 +588,11 @@ void downloadfile(const char *url, struct download *buffer)
     if (response.status == 200)
     {
         buffer->data = MEM2_alloc(4096);
+        if (!buffer->data)
+        {
+            https_close(&httpinfo);
+            return;
+        }
         memcpy(buffer->data, &response.data[response.pret], response.buflen - response.pret);
         // Determine how to read the data
         bool dl_valid;
@@ -606,6 +615,18 @@ void downloadfile(const char *url, struct download *buffer)
             https_close(&httpinfo);
             return;
         }
+        // Shrink the buffer and terminate the data, because some callers search for text in it
+        char *data = MEM2_realloc(buffer->data, buffer->size + 1);
+        if (!data)
+        {
+            buffer->size = 0;
+            MEM2_free(buffer->data);
+            buffer->data = NULL;
+            https_close(&httpinfo);
+            return;
+        }
+        buffer->data = data;
+        buffer->data[buffer->size] = '\0';
         // Finished
         https_close(&httpinfo);
 #ifdef DEBUG_NETWORK
@@ -623,4 +644,9 @@ void downloadfile(const char *url, struct download *buffer)
     gprintf("Status code: %i - %s\n", response.status, url);
 #endif
     https_close(&httpinfo);
+}
+
+void downloadfile(const char *url, struct download *buffer)
+{
+    download_url(url, buffer, 0);
 }

@@ -224,19 +224,35 @@ int NetworkWait()
 	}
 	else
 	{
-		unsigned char haxx[9];
-		net_read(local_connection, &haxx, 8);
+		u8 haxx[8];
+		u32 insize = 0;
+		u32 uncsize = 0;
+
+		bool valid = network_read(local_connection, haxx, sizeof(haxx)) == (s32)sizeof(haxx)
+					&& memcmp(haxx, "HAXX", 4) == 0
+					&& network_read(local_connection, (u8 *)&insize, sizeof(insize)) == (s32)sizeof(insize)
+					&& insize > 0;
+
+		if (valid && (haxx[4] > 0 || haxx[5] > 4))
+			valid = network_read(local_connection, (u8 *)&uncsize, sizeof(uncsize)) == (s32)sizeof(uncsize);
+
+		if (!valid)
+		{
+			// Not wiiload, keep waiting for a valid connection
+			NET_LOCK();
+			net_close(local_connection);
+			net_close(local_socket);
+			connection = -1;
+			socket = -1;
+			NET_UNLOCK();
+			return -5;
+		}
+
 		NET_LOCK();
 		wiiloadVersion[0] = haxx[4];
 		wiiloadVersion[1] = haxx[5];
-		NET_UNLOCK();
-
-		net_read(local_connection, &infilesize, 4);
-
-		if (haxx[4] > 0 || haxx[5] > 4)
-			net_read(local_connection, &uncfilesize, 4);
-
-		NET_LOCK();
+		uncfilesize = uncsize;
+		infilesize = insize; // The menu starts receiving as soon as this is set
 		waitforanswer = true;
 		checkincomming = false;
 		networkHalt = true;

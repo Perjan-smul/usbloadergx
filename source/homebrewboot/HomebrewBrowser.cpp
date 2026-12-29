@@ -409,10 +409,26 @@ int HomebrewBrowser::ReceiveFile()
 		read += result;
 	}
 
-	char filename[101];
-	memset(filename, 0, sizeof(filename));
+	if (read != infilesize || infilesize < 4)
+	{
+		ProgressStop();
+		free(buffer);
+		WindowPrompt(tr( "Error:" ), tr( "No data could be read." ), tr( "OK" ));
+		return MENU_NONE;
+	}
 
-	network_read(connection, (u8*) filename, 100);
+	char argument[101];
+	memset(argument, 0, sizeof(argument));
+
+	network_read(connection, (u8*) argument, 100);
+
+	// Only use the filename, never a path
+	const char *filename = argument;
+	for (const char *ptr = argument; *ptr; ++ptr)
+	{
+		if (*ptr == '/' || *ptr == '\\' || *ptr == ':')
+			filename = ptr + 1;
+	}
 
 	// Do we need to unzip this thing?
 	if (wiiloadVersion[0] > 0 || wiiloadVersion[1] > 4)
@@ -423,25 +439,35 @@ int HomebrewBrowser::ReceiveFile()
 			// It's a zip file, unzip to the apps directory
 			// Zip archive, ask for permission to install the zip
 			char zippath[255];
-			snprintf(zippath, sizeof(zippath), "%s%s", Settings.homebrewapps_path, filename);
+			snprintf(zippath, sizeof(zippath), "%s%s", Settings.homebrewapps_path, *filename ? filename : "wiiload.zip");
 
 			FILE *fp = fopen(zippath, "wb");
-			if (!fp)
+			bool written = false;
+			if (fp)
 			{
-				WindowPrompt(tr( "Error writing the data." ), 0, tr( "OK" ));
-				return MENU_NONE;
+				written = (fwrite(buffer, 1, infilesize, fp) == infilesize);
+				if (fclose(fp) != 0)
+					written = false;
 			}
-
-			fwrite(buffer, 1, infilesize, fp);
-			fclose(fp);
 
 			free(buffer);
 			buffer = NULL;
+
+			if (!written)
+			{
+				ProgressStop();
+				if (fp)
+					remove(zippath);
+				WindowPrompt(tr( "Error writing the data." ), 0, tr( "OK" ));
+				return MENU_NONE;
+			}
 
 			// Now unzip the zip file...
 			unzFile uf = unzOpen(zippath);
 			if (uf == NULL)
 			{
+				ProgressStop();
+				remove(zippath);
 				WindowPrompt(tr( "Error while opening the zip." ), 0, tr( "OK" ));
 				return MENU_NONE;
 			}
@@ -450,6 +476,7 @@ int HomebrewBrowser::ReceiveFile()
 			unzClose(uf);
 
 			remove(zippath);
+			ProgressStop();
 
 			WindowPrompt(tr( "Success:" ),
 					tr( "Uploaded ZIP file installed to homebrew directory." ), tr( "OK" ));
@@ -479,12 +506,14 @@ int HomebrewBrowser::ReceiveFile()
 		}
 	}
 
-	CopyHomebrewMemory(buffer, 0, filesize);
+	FreeHomebrewBuffer();
+	if (!error && CopyHomebrewMemory(buffer, 0, filesize) < 0)
+		error = 1;
 	free(buffer);
 
 	ProgressStop();
 
-	if (error || read != infilesize || (strcasestr(filename, ".dol") == 0 && strcasestr(filename, ".elf") == 0))
+	if (error || (strcasestr(filename, ".dol") == 0 && strcasestr(filename, ".elf") == 0))
 	{
 		WindowPrompt(tr( "Error:" ), tr( "No data could be read." ), tr( "OK" ));
 		FreeHomebrewBuffer();
