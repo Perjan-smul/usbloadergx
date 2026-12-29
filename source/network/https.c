@@ -118,13 +118,18 @@ void https_close(HTTP_INFO *httpinfo)
 #endif
 }
 
-bool get_header_value(struct phr_header *headers, size_t num_headers, char *dst, char *header)
+bool get_header_value(struct phr_header *headers, size_t num_headers, char *dst, size_t dst_size, const char *header)
 {
+    size_t header_len = strlen(header);
     for (size_t i = 0; i != num_headers; ++i)
     {
-        if (strncasecmp(header, headers[i].name, headers[i].name_len) == 0)
+        if (headers[i].name_len == header_len && strncasecmp(header, headers[i].name, header_len) == 0)
         {
-            strlcpy(dst, headers[i].value, headers[i].value_len + 1);
+            // Reject values that don't fit, a truncated value is useless to the callers
+            if (headers[i].value_len >= dst_size)
+                return false;
+            memcpy(dst, headers[i].value, headers[i].value_len);
+            dst[headers[i].value_len] = '\0';
             return true;
         }
     }
@@ -134,7 +139,7 @@ bool get_header_value(struct phr_header *headers, size_t num_headers, char *dst,
 u64 get_header_value_int(struct phr_header *headers, size_t num_headers, char *header)
 {
     char header_value[30];
-    if (!get_header_value(headers, num_headers, header_value, header))
+    if (!get_header_value(headers, num_headers, header_value, sizeof(header_value), header))
         return 0;
     return strtoull(header_value, NULL, 0);
 }
@@ -142,7 +147,7 @@ u64 get_header_value_int(struct phr_header *headers, size_t num_headers, char *h
 bool is_chunked(struct phr_header *headers, size_t num_headers)
 {
     char encoding[9];
-    if (!get_header_value(headers, num_headers, encoding, "transfer-encoding"))
+    if (!get_header_value(headers, num_headers, encoding, sizeof(encoding), "transfer-encoding"))
         return false;
     return (strcasecmp(encoding, "chunked") == 0);
 }
@@ -363,6 +368,7 @@ void downloadfile(const char *url, struct download *buffer)
     // Always reset the size due to the image downloader looping
     if (buffer->data)
         MEM2_free(buffer->data);
+    buffer->data = NULL;
     buffer->size = 0;
     // Check if we're using HTTPS and set the path
     char *path;
@@ -557,7 +563,7 @@ void downloadfile(const char *url, struct download *buffer)
         }
         loop++;
         char location[2049];
-        if (!get_header_value(response.headers, response.num_headers, location, "location"))
+        if (!get_header_value(response.headers, response.num_headers, location, sizeof(location), "location"))
             return;
 #ifdef DEBUG_NETWORK
         gprintf("Redirect #%i - %s\n", loop, location);
@@ -593,6 +599,7 @@ void downloadfile(const char *url, struct download *buffer)
         {
             buffer->size = 0;
             MEM2_free(buffer->data);
+            buffer->data = NULL;
 #ifdef DEBUG_NETWORK
             gprintf("Removed incomplete download\n");
 #endif
