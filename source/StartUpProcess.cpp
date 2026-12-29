@@ -24,6 +24,7 @@
 #include "usbloader/GameList.h"
 #include "usbloader/wdvd.h"
 #include "utils/tools.h"
+#include "utils/StringTools.h"
 #include "sys.h"
 #include "version.h"
 #include "settings/meta.h"
@@ -31,6 +32,7 @@
 extern bool isWiiVC; // in sys.cpp
 
 StartUpProcess::StartUpProcess()
+	: fader(this)
 {
 	//! Load default font for the next text outputs
 	Theme::LoadFont("");
@@ -83,11 +85,13 @@ StartUpProcess::StartUpProcess()
 	if (strncmp(Settings.ConfigPath, "sd", 2) == 0)
 		sdmodeBtn->SetTrigger(trigA);
 
-	drawCancel = false;
+	fader.Start();
 }
 
 StartUpProcess::~StartUpProcess()
 {
+	fader.Stop();
+
 	delete background;
 	delete GXImageData;
 	delete GXImage;
@@ -151,30 +155,6 @@ int StartUpProcess::ParseArguments(int argc, char *argv[])
 	return quickBoot;
 }
 
-void StartUpProcess::TextFade(int direction)
-{
-	if (direction > 0)
-	{
-		for (int i = 0; i < 255; i += direction)
-		{
-			messageTxt->SetAlpha(i);
-			Draw();
-		}
-		messageTxt->SetAlpha(255);
-		Draw();
-	}
-	else if (direction < 0)
-	{
-		for (int i = 255; i > 0; i += direction)
-		{
-			messageTxt->SetAlpha(i);
-			Draw();
-		}
-		messageTxt->SetAlpha(0);
-		Draw();
-	}
-}
-
 void StartUpProcess::SetTextf(const char *format, ...)
 {
 	char *tmp = NULL;
@@ -182,10 +162,8 @@ void StartUpProcess::SetTextf(const char *format, ...)
 	va_start(va, format);
 	if ((vasprintf(&tmp, format, va) >= 0) && tmp)
 	{
-		TextFade(-40);
 		gprintf("%s", tmp);
-		messageTxt->SetText(tmp);
-		TextFade(40);
+		fader.Fade(tmp);
 	}
 	va_end(va);
 
@@ -195,10 +173,11 @@ void StartUpProcess::SetTextf(const char *format, ...)
 
 bool StartUpProcess::USBSpinUp()
 {
-	drawCancel = true;
+	fader.ShowCancel(true);
 	Timer countDown;
 	bool started0 = false;
 	bool started1 = false;
+	int lastLeft = -1;
 
 	const DISC_INTERFACE *handle0 = NULL;
 	const DISC_INTERFACE *handle1 = NULL;
@@ -235,12 +214,16 @@ bool StartUpProcess::USBSpinUp()
 			break;
 		}
 
-		messageTxt->SetTextf("Waiting for USB devices: %i sec left\n", 20 - (int)countDown.elapsed());
-		Draw();
+		int left = 20 - (int)countDown.elapsed();
+		if (left != lastLeft)
+		{
+			fader.Replace(fmt("Waiting for USB devices: %i sec left\n", left));
+			lastLeft = left;
+		}
 		usleep(50000);
 	} while (countDown.elapsed() < 20.f);
 
-	drawCancel = false;
+	fader.ShowCancel(false);
 
 	return (started0 || started1);
 }
@@ -282,10 +265,13 @@ int StartUpProcess::Run(int argc, char *argv[])
 void StartUpProcess::LoadIOS(u8 ios, bool boot)
 {
 	SetTextf("Reloading to IOS%d%s\n", ios, boot ? " requested in meta.xml" : "");
+	// Don't draw while the IOS is reloading
+	fader.WaitIdle();
 	if (IosLoader::LoadAppCios(ios) < 0)
 	{
 		SetTextf("Failed to load an IOS. USB Loader GX requires a cIOS or IOS58 with AHB access. Exiting...\n");
 		sleep(5);
+		fader.Stop();
 		Sys_BackToLoader();
 	}
 	SetTextf("Reloaded to IOS%d r%d\n", Settings.LoaderIOS, IOS_GetRevision());
@@ -297,6 +283,7 @@ int StartUpProcess::Execute(bool quickGameBoot, bool isBadBoot)
 	{
 		SetTextf("Install the UNEO channel booter instead\n");
 		sleep(5);
+		fader.Stop();
 		*(vu32 *)0x8132FFFB = 0x4461636F;
 		*(vu32 *)0x817FEFF0 = 0x4461636F;
 		DCFlushRange((void *)0x8132FFFB, 4);
@@ -393,6 +380,9 @@ int StartUpProcess::Execute(bool quickGameBoot, bool isBadBoot)
 		DeviceHandler::DestroyInstance();
 		USBStorage2_Deinit();
 
+		// Don't draw while the IOS is reloading
+		fader.WaitIdle();
+
 		// Now load the cIOS that was set in the settings menu
 		if (IosLoader::LoadAppCios(Settings.LoaderIOS) > -1)
 		{
@@ -456,15 +446,18 @@ int StartUpProcess::Execute(bool quickGameBoot, bool isBadBoot)
 		Timer countDown;
 		bool skipDiscAutoboot = false;
 		s32 delay = 0;
+		s32 lastDelay = -1;
 		u32 DiscDriveCover = 0;
 
 		Disc_Init();
 		WDVD_GetCoverStatus(&DiscDriveCover);
 		if (DiscDriveCover & 0x02)
 		{
-			drawCancel = true;
 			gprintf("Disc found in drive\n");
+			// The text can't be changed while it's drawn
+			fader.WaitIdle();
 			cancelTxt->SetText("Press B to cancel");
+			fader.ShowCancel(true);
 			do
 			{
 				UpdatePads();
@@ -477,16 +470,18 @@ int StartUpProcess::Execute(bool quickGameBoot, bool isBadBoot)
 				}
 
 				delay = Settings.AutobootDiscsDelay - (int)countDown.elapsed();
-				messageTxt->SetTextf("Booting from disc in %d second%s\n", delay, delay > 1 ? "s" : "");
-				Draw();
+				if (delay != lastDelay)
+				{
+					fader.Replace(fmt("Booting from disc in %d second%s\n", (int)delay, delay > 1 ? "s" : ""));
+					lastDelay = delay;
+				}
 				usleep(50000);
 			} while (countDown.elapsed() < (float)Settings.AutobootDiscsDelay);
 
-			drawCancel = false;
+			fader.ShowCancel(false);
 			if (skipDiscAutoboot == false)
 			{
-				messageTxt->SetTextf("Booting from disc\n");
-				Draw();
+				fader.Replace("Booting from disc\n");
 				return AutobootDisc();
 			}
 		}
@@ -510,6 +505,9 @@ int StartUpProcess::FinalizeExecute()
 		Settings.GameWindowMode = GAMEWINDOW_DISC;
 	}
 
+	// The font is replaced below and the menu does its own drawing
+	fader.Stop();
+
 	LoadNewTheme();
 	gprintf("\tLoading font...%s\n", Theme::LoadFont(Settings.ConfigPath) ? "done" : "failed (using default)");
 	gprintf("\tLoading theme...%s\n", Theme::Load(Settings.theme) ? "done" : "failed (using default)");
@@ -524,14 +522,23 @@ int StartUpProcess::FinalizeExecute()
 	return 0;
 }
 
-void StartUpProcess::Draw()
+//! Called by the thread of the fader
+void StartUpProcess::SetMessage(const char *text)
 {
+	messageTxt->SetText(text);
+}
+
+//! Called by the thread of the fader
+void StartUpProcess::DrawFrame(int messageAlpha, bool showCancel)
+{
+	messageTxt->SetAlpha(messageAlpha);
+
 	background->Draw();
 	GXImage->Draw();
 	titleTxt->Draw();
 	messageTxt->Draw();
 	versionTxt->Draw();
-	if (drawCancel)
+	if (showCancel)
 		cancelTxt->Draw();
 	Menu_Render();
 }
@@ -571,6 +578,7 @@ int StartUpProcess::AutobootDisc()
 	{
 		GameStatistics.SetPlayCount(header->id, GameStatistics.GetPlayCount(header->id) + 1);
 		GameStatistics.Save();
+		fader.Stop();
 		return GameBooter::BootGame(header);
 	}
 }
