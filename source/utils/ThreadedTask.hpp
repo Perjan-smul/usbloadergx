@@ -25,6 +25,9 @@
 #define THREADED_TASK_HPP_
 
 #include <gccore.h>
+#include <gctypes.h>
+#include <ogc/mutex.h>
+#include <ogc/cond.h>
 #include <vector>
 #include "Callback.hpp"
 
@@ -38,25 +41,26 @@ class ThreadedTask
 		typedef void (*Callback)(void * arg);
 		void AddCallback(ThreadedTask::Callback C_Standard, void * arg = 0)
 		{
-			CallbackList.push_back(std::pair<cCallback *, Callback>(0, C_Standard));
-			ArgList.push_back(arg);
+			Add(std::pair<cCallback *, Callback>(0, C_Standard), arg);
 		}
 		//! This callback is used for C++-Like class callbacks
 		void AddCallback(cCallback * classCallback, void * arg = 0)
 		{
-			CallbackList.push_back(std::pair<cCallback *, Callback>(classCallback, 0));
-			ArgList.push_back(arg);
+			Add(std::pair<cCallback *, Callback>(classCallback, 0), arg);
 		}
 		//! Start the threaded task thread and execute one callback after another - FIFO style
-		void Execute() { LWP_ResumeThread(Thread); };
+		void Execute();
 	private:
 		ThreadedTask();
 		~ThreadedTask();
-		void ThreadLoop(void *arg);
+		void Add(const std::pair<cCallback *, Callback> &callback, void *arg);
 		static void * ThreadCallback(void *arg);
 
 		static ThreadedTask *instance;
 		lwp_t Thread;
+		mutex_t ListLock;
+		cond_t ListCond;
+		bool ExecuteRequested;
 		bool ExitRequested;
 		std::vector<std::pair<cCallback *, Callback> > CallbackList;
 		std::vector<void *> ArgList;

@@ -8,10 +8,10 @@
 
 std::vector<GuiImageAsync *> GuiImageAsync::List;
 lwp_t GuiImageAsync::Thread = LWP_THREAD_NULL;
-mutex_t GuiImageAsync::ListLock = LWP_THREAD_NULL;
-GuiImageAsync * GuiImageAsync::InUse = NULL;
+mutex_t GuiImageAsync::ListLock = LWP_MUTEX_NULL;
+cond_t GuiImageAsync::ListCond = LWP_COND_NULL;
+GuiImageAsync * volatile GuiImageAsync::InUse = NULL;
 u32 GuiImageAsync::ThreadCount = 0;
-bool GuiImageAsync::ThreadSleep = true;
 bool GuiImageAsync::CloseThread = false;
 
 static inline void * memdup(const void* src, size_t len)
@@ -55,23 +55,22 @@ void GuiImageAsync::ThreadAddImage(GuiImageAsync *Image)
 {
 	LWP_MutexLock(ListLock);
 	List.push_back(Image);
+	LWP_CondSignal(ListCond);
 	LWP_MutexUnlock(ListLock);
-	ThreadSleep = false;
-	LWP_ResumeThread(Thread);
 }
 
 void GuiImageAsync::ThreadRemoveImage(GuiImageAsync *Image)
 {
+	LWP_MutexLock(ListLock);
 	for(u32 i = 0; i < List.size(); ++i)
 	{
 		if(List[i] == Image)
 		{
-			LWP_MutexLock(ListLock);
 			List.erase(List.begin()+i);
-			LWP_MutexUnlock(ListLock);
 			break;
 		}
 	}
+	LWP_MutexUnlock(ListLock);
 }
 
 void GuiImageAsync::ClearQueue()
@@ -85,32 +84,37 @@ void * GuiImageAsync::GuiImageAsyncThread(void *arg)
 {
 	while(!CloseThread)
 	{
-		if(ThreadSleep)
-			LWP_SuspendThread(Thread);
+		LWP_MutexLock(ListLock);
+		while(List.empty() && !CloseThread)
+			LWP_CondWait(ListCond, ListLock);
 
-		while(!List.empty() && !CloseThread)
+		if(CloseThread)
 		{
-			LWP_MutexLock(ListLock);
-			InUse = List.front();
-			List.erase(List.begin());
 			LWP_MutexUnlock(ListLock);
-
-			if (!InUse)
-				continue;
-
-			InUse->imgData = InUse->callback(InUse->arg);
-
-			if (InUse->imgData && InUse->imgData->GetImage())
-			{
-				InUse->width = InUse->imgData->GetWidth();
-				InUse->height = InUse->imgData->GetHeight();
-				InUse->image = InUse->imgData->GetImage();
-			}
-
-			InUse = NULL;
+			break;
 		}
 
-		ThreadSleep = true;
+		//! InUse has to be set while the list is locked, the destructor relies on it
+		GuiImageAsync *Image = List.front();
+		InUse = Image;
+		List.erase(List.begin());
+		LWP_MutexUnlock(ListLock);
+
+		if (!Image)
+			continue;
+
+		Image->imgData = Image->callback(Image->arg);
+
+		if (Image->imgData && Image->imgData->GetImage())
+		{
+			Image->width = Image->imgData->GetWidth();
+			Image->height = Image->imgData->GetHeight();
+			Image->image = Image->imgData->GetImage();
+		}
+
+		LWP_MutexLock(ListLock);
+		InUse = NULL;
+		LWP_MutexUnlock(ListLock);
 	}
 
 	return NULL;
@@ -121,6 +125,7 @@ u32 GuiImageAsync::ThreadInit()
 	if (Thread == LWP_THREAD_NULL)
 	{
 		LWP_MutexInit(&ListLock, false);
+		LWP_CondInit(&ListCond);
 		LWP_CreateThread(&Thread, GuiImageAsyncThread, NULL, NULL, 32768, 70);
 	}
 	return ++ThreadCount;

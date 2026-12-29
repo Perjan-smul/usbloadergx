@@ -26,38 +26,72 @@
 ThreadedTask * ThreadedTask::instance = NULL;
 
 ThreadedTask::ThreadedTask()
-	: ExitRequested(false)
+	: ExecuteRequested(false), ExitRequested(false)
 {
+	LWP_MutexInit(&ListLock, false);
+	LWP_CondInit(&ListCond);
 	LWP_CreateThread (&Thread, ThreadCallback, this, NULL, 16384, 70);
 }
 
 ThreadedTask::~ThreadedTask()
 {
+	LWP_MutexLock(ListLock);
 	ExitRequested = true;
-	Execute();
+	LWP_CondSignal(ListCond);
+	LWP_MutexUnlock(ListLock);
 	LWP_JoinThread(Thread, NULL);
+	LWP_CondDestroy(ListCond);
+	LWP_MutexDestroy(ListLock);
+}
+
+void ThreadedTask::Add(const std::pair<cCallback *, Callback> &callback, void *arg)
+{
+	LWP_MutexLock(ListLock);
+	CallbackList.push_back(callback);
+	ArgList.push_back(arg);
+	LWP_MutexUnlock(ListLock);
+}
+
+void ThreadedTask::Execute()
+{
+	LWP_MutexLock(ListLock);
+	ExecuteRequested = true;
+	LWP_CondSignal(ListCond);
+	LWP_MutexUnlock(ListLock);
 }
 
 void * ThreadedTask::ThreadCallback(void *arg)
 {
 	ThreadedTask * myInstance = (ThreadedTask *) arg;
 
+	LWP_MutexLock(myInstance->ListLock);
 	while(!myInstance->ExitRequested)
 	{
-		LWP_SuspendThread(myInstance->Thread);
+		while(!myInstance->ExecuteRequested && !myInstance->ExitRequested)
+			LWP_CondWait(myInstance->ListCond, myInstance->ListLock);
+
+		myInstance->ExecuteRequested = false;
 
 		while(!myInstance->CallbackList.empty())
 		{
-			if(myInstance->CallbackList[0].first)
-				myInstance->CallbackList[0].first->Execute(myInstance->ArgList[0]);
-
-			else if(myInstance->CallbackList[0].second)
-				myInstance->CallbackList[0].second(myInstance->ArgList[0]);
-
+			std::pair<cCallback *, Callback> callback = myInstance->CallbackList[0];
+			void *callbackArg = myInstance->ArgList[0];
 			myInstance->CallbackList.erase(myInstance->CallbackList.begin());
 			myInstance->ArgList.erase(myInstance->ArgList.begin());
+
+			//! Don't block other threads while the callback is running
+			LWP_MutexUnlock(myInstance->ListLock);
+
+			if(callback.first)
+				callback.first->Execute(callbackArg);
+
+			else if(callback.second)
+				callback.second(callbackArg);
+
+			LWP_MutexLock(myInstance->ListLock);
 		}
 	}
+	LWP_MutexUnlock(myInstance->ListLock);
 
 	return NULL;
 }
