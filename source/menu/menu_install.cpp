@@ -106,14 +106,11 @@ int MenuGCInstall()
 		if(GCGames::Instance()->IsInstalled((char *)gcDumper.GetDiscHeaders().at(installGames[i]).id, gcDumper.GetDiscHeaders().at(installGames[i]).disc_no))
 		{
 			WindowPrompt(tr("Game Is Already Installed:"), gcDumper.GetDiscHeaders().at(installGames[i]).title, tr("OK"));
-			if(i+1 < installGames.size()) {
+			if(i+1 < installGames.size())
 				continue;
-			}
-			else if(i == 0)
-			{
-				result = MENU_DISCLIST;
-				break;
-			}
+
+			result = MENU_DISCLIST;
+			break;
 		}
 
 		// Check Disc2 installation format (DML 2.6+ auto-swap feature doesn't work with extracted game format)
@@ -122,14 +119,11 @@ int MenuGCInstall()
 			int choice = WindowPrompt(tr(gcDumper.GetDiscHeaders().at(installGames[i]).title), tr("Disc2 needs to be installed in uncompressed format to work with DM(L) v2.6+, are you sure you want to install in compressed format?"), tr("Yes"), tr("Cancel"));
 			if(choice == 0)
 			{
-				if(i+1 < installGames.size()) {
+				if(i+1 < installGames.size())
 					continue;
-				}
-				else if(i == 0)
-				{
-					result = MENU_DISCLIST;
-					break;
-				}
+
+				result = MENU_DISCLIST;
+				break;
 			}
 		}
 

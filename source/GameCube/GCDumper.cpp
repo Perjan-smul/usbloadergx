@@ -56,6 +56,14 @@ GCDumper::~GCDumper()
 		free(ReadBuffer);
 }
 
+#define WRITE_ERROR	-20005
+
+//! Keep the reason if the user canceled or if the device is full
+static inline s32 CopyResult(s32 ret, s32 readError)
+{
+	return (ret == PROGRESS_CANCELED || ret == WRITE_ERROR) ? ret : readError;
+}
+
 s32 GCDumper::CopyDiscData(FILE *f, u64 offset, u32 length, u8 *buffer)
 {
 	u32 toread = 0;
@@ -73,7 +81,9 @@ s32 GCDumper::CopyDiscData(FILE *f, u64 offset, u32 length, u8 *buffer)
 		if (ret < 0)
 			return ret;
 
-		fwrite(buffer, 1, toread, f);
+		if(fwrite(buffer, 1, toread, f) != toread)
+			return WRITE_ERROR;
+
 		wrote += toread;
 		offset += toread;
 		length -= toread;
@@ -155,6 +165,8 @@ int GCDumper::ReadDiscInfo(const u64 &game_offset)
 	else
 	{
 		u8 *FSTBuffer = (u8 *)memalign(32, ALIGN32(FSTSize));
+		if(!FSTBuffer)
+			return -4;
 
 		ret = __ReadDVDPlain(FSTBuffer, ALIGN32(FSTSize), game_offset+FSTOffset);
 		if(ret < 0)
@@ -318,7 +330,7 @@ s32 GCDumper::InstallGame(const char *installpath, u32 game, const char *install
 
 		ret = CopyDiscData(f, game_offset, (FSTOffset + FSTSize), ReadBuffer);
 		if(ret < 0)
-			result = -3;
+			result = CopyResult(ret, -3);
 
 		wrote += (FSTOffset + FSTSize);
 
@@ -355,7 +367,7 @@ s32 GCDumper::InstallGame(const char *installpath, u32 game, const char *install
 				}
 				ret = CopyDiscData(f, game_offset+fst[i].FileOffset, fst[i].FileLength, ReadBuffer);
 				if(ret < 0) {
-					result = -2;
+					result = CopyResult(ret, -2);
 					break;
 				}
 
@@ -373,7 +385,7 @@ s32 GCDumper::InstallGame(const char *installpath, u32 game, const char *install
 	{
 		ret = CopyDiscData(f, game_offset, discTotal, ReadBuffer);
 		if( ret < 0 )
-			result = -2;
+			result = CopyResult(ret, -2);
 		else
 			gprintf("Done!! Disc size: %d\n", DiscSize);
 	}
@@ -383,7 +395,13 @@ s32 GCDumper::InstallGame(const char *installpath, u32 game, const char *install
 	ProgressCancelEnable(false);
 
 	free(FSTBuffer);
-	fclose(f);
+
+	//! Padding and the FST are written without a check, so check all writes here
+	bool writeError = (ferror(f) != 0);
+	if(fclose(f) != 0)
+		writeError = true;
+	if(writeError && result == 0)
+		result = WRITE_ERROR;
 
 	if(result < 0)
 	{
@@ -395,7 +413,9 @@ s32 GCDumper::InstallGame(const char *installpath, u32 game, const char *install
 			RemoveFile(gamepath);
 		}
 
-		if(result != PROGRESS_CANCELED)
+		if(result == WRITE_ERROR)
+			ShowError(tr("Write error on file: %s"), gamepath);
+		else if(result != PROGRESS_CANCELED)
 			ShowError(tr("Disc read error."));
 	}
 

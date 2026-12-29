@@ -98,7 +98,8 @@ void GCGames::LoadGameList(const std::string &path, std::vector<struct discHdr> 
 
 		const char *dirname = dirent->d_name;
 
-		// reset id and title
+		// reset disc number, id and title
+		disc_number = 0;
 		memset(id, 0, sizeof(id));
 		*fname_title = 0;
 
@@ -180,7 +181,6 @@ void GCGames::LoadGameList(const std::string &path, std::vector<struct discHdr> 
 			if ((found = (stat(fpath, &st) == 0)) == true)
 			{
 				disc_number = 1;
-				break;
 			}
 		}
 
@@ -401,7 +401,7 @@ bool GCGames::RemoveGame(const char *gameID)
 	{
 		//! remove extracted gamecube game
 		snprintf(filepath, sizeof(filepath), "%s%s", Settings.GameCubePath, cIsoPath);
-		if (!RemoveDirectory(path))
+		if (!RemoveDirectory(filepath))
 			result = -1;
 	}
 
@@ -428,29 +428,25 @@ bool GCGames::RemoveSDGame(const char *gameID)
 
 	char filepath[512];
 	int result = 0;
-	int ret;
 
 	if (header->type == TYPE_GAME_GC_IMG)
 	{
 		// Remove game iso
 		snprintf(filepath, sizeof(filepath), "%s", path);
-		ret = RemoveFile(filepath);
-		if (ret != 0)
+		if (!RemoveFile(filepath))
 			result = -1;
 
 		// Remove path
 		char *pathPtr = strrchr(filepath, '/');
 		if (pathPtr)
 			*pathPtr = 0;
-		ret = RemoveFile(filepath);
-		if (ret != 0)
+		if (!RemoveFile(filepath))
 			result = -1;
 	}
 	else if (header->type == TYPE_GAME_GC_EXTRACTED)
 	{
 		//! remove extracted gamecube game
-		ret = RemoveDirectory(path);
-		if (ret < 0)
+		if (!RemoveDirectory(path))
 			result = -1;
 	}
 
@@ -487,11 +483,11 @@ bool GCGames::IsInstalled(const char *gameID, u8 disc_number) const
 			else if (disc_number == 1) // Check if the second Game Disc exists in the same folder than Disc1.
 			{
 				char filepath[512];
-				int n = snprintf(filepath, sizeof(filepath), "%s", GetPath(gameID));
+				snprintf(filepath, sizeof(filepath), "%s", GetPath(gameID));
 				char *pathPtr = strrchr(filepath, '/');
-				if (pathPtr)
-					*pathPtr = 0;
-				snprintf(filepath + n, sizeof(filepath) - n, "/disc2.iso");
+				if (!pathPtr)
+					continue;
+				snprintf(pathPtr, sizeof(filepath) - (pathPtr - filepath), "/disc2.iso");
 				if (CheckFile(filepath))
 					return true;
 			}
@@ -502,7 +498,9 @@ bool GCGames::IsInstalled(const char *gameID, u8 disc_number) const
 
 bool GCGames::CopyUSB2SD(const struct discHdr *header)
 {
-	const char *path = GetPath((char *)header->id);
+	// Make a copy because the path becomes invalid when the game list is reloaded
+	const std::string gamePath = GetPath((char *)header->id);
+	const char *path = gamePath.c_str();
 	int oldGameCubeSource = Settings.GameCubeSource;
 	if (*path == 0)
 		return false;
@@ -511,7 +509,8 @@ bool GCGames::CopyUSB2SD(const struct discHdr *header)
 	if (choice == 0)
 		return false;
 
-	const char *cpTitle = GameTitles.GetTitle(header);
+	const std::string gameTitle = GameTitles.GetTitle(header);
+	const char *cpTitle = gameTitle.c_str();
 
 	if (choice == 2)
 	{
@@ -559,7 +558,7 @@ bool GCGames::CopyUSB2SD(const struct discHdr *header)
 	{
 		StartProgress(tr("Getting game folder size..."), tr("Please wait"), 0, true, true);
 		ShowProgress(0, 1);
-		filesize = FileSize(path);
+		filesize = GetDirectorySize(path);
 		ProgressStop();
 	}
 
@@ -668,9 +667,9 @@ int nintendontBuildDate(const char *NIN_loader_path, char *NINBuildDate)
 		u32 filesize = 0;
 		const char *str = "Nintendont Loader";
 		bool found = false;
-		if (LoadFileToMem(NIN_loader, &buffer, &filesize))
+		if (LoadFileToMem(NIN_loader, &buffer, &filesize) > 0)
 		{
-			for (u32 i = 0; i < filesize - 100; ++i)
+			for (u32 i = 0; i + 100 < filesize; ++i)
 			{
 				if (memcmp(buffer + i, str, strlen(str)) == 0)
 				{
@@ -722,15 +721,17 @@ int nintendontVersion(const char *NIN_loader_path, char *NINVersion, int len)
 		u8 *buffer = NULL;
 		u32 filesize = 0;
 		const char *str = "$$Version:";
-		if (LoadFileToMem(NIN_loader, &buffer, &filesize))
+		if (LoadFileToMem(NIN_loader, &buffer, &filesize) > 0)
 		{
-			for (u32 i = 0; i < filesize; i += 32)
+			for (u32 i = 0; i + strlen(str) < filesize; i += 32)
 			{
 				if (memcmp(buffer + i, str, strlen(str)) == 0)
 				{
 					// Write buffer in NINVersion
 					snprintf(NINVersion, len, "%s", buffer + i + strlen(str));
-					NINRev = atoi(strchr(NINVersion, '.') + 1);
+					const char *dot = strchr(NINVersion, '.');
+					if (dot)
+						NINRev = atoi(dot + 1);
 					break;
 				}
 			}
