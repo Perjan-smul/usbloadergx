@@ -81,6 +81,15 @@ int GCTCheats::createGCT(const std::vector<int> &vCheats, const char * filename)
 	if (vCheats.size() == 0 || !filename)
 		return 0;
 
+	int cnt = vCheats.size();
+	int c = 0;
+
+	// Don't overwrite an existing file if none of the selected cheats are available
+	while (c < cnt && (unsigned int)vCheats[c] >= cheatList.size())
+		c++;
+	if (c == cnt)
+		return 0;
+
 	FILE *pFile = fopen(filename, "wb");
 
 	if (!pFile)
@@ -88,9 +97,7 @@ int GCTCheats::createGCT(const std::vector<int> &vCheats, const char * filename)
 
 	fwrite(GCT_Header, sizeof(GCT_Header), 1, pFile);
 
-	int cnt = vCheats.size();
-	int c = 0;
-	while (c < cnt)
+	for (; c < cnt; c++)
 	{
 		if((unsigned int)vCheats[c] >= cheatList.size())
 			continue;
@@ -98,8 +105,6 @@ int GCTCheats::createGCT(const std::vector<int> &vCheats, const char * filename)
 		std::vector<unsigned int> &cheatBuf = cheatList[vCheats[c]].sCheats;
 		if(cheatBuf.size() > 0)
 			fwrite((char*)&cheatBuf[0], cheatBuf.size() * sizeof(unsigned int), 1, pFile);
-
-		c++;
 	}
 
 	fwrite(GCT_Footer, sizeof(GCT_Footer), 1, pFile);
