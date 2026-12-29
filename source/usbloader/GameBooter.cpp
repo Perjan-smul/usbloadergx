@@ -573,8 +573,9 @@ int GameBooter::BootGame(struct discHdr *gameHdr, const s8 useOcarina)
 	{
 		gprintf("Reloading into game cIOS: %i...\n", iosChoice);
 		IosLoader::LoadGameCios(iosChoice);
+		//! The GUI is already gone, so we can't return to the menu
 		if (MountGamePartition(false) < 0)
-			return -1;
+			Sys_BackToLoader();
 	}
 
 	//! Modify Wii Message Board to display the game starting here (before NAND Emu)

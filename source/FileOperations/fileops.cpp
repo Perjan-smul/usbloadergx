@@ -343,7 +343,7 @@ extern "C" int CopyFile(const char * src, const char * dest)
 		}
 
 		wrote = fwrite(buffer, 1, read, destination);
-		if(wrote < 0)
+		if(wrote != read)
 		{
 			fclose(source);
 			fclose(destination);
@@ -360,10 +360,11 @@ extern "C" int CopyFile(const char * src, const char * dest)
 	
 	free(buffer);
 	fclose(source);
-	fclose(destination);
-
-	if(sizesrc != done)
+	if(fclose(destination) != 0 || sizesrc != done)
+	{
+		RemoveFile((char *) dest);
 		return -4;
+	}
 
 	return 1;
 }
@@ -523,12 +524,16 @@ extern "C" int CopyDirectory(const char *path, const char *dst)
 		// Start copying file
 		FILE * source = fopen(srcPath, "rb");
 		if(!source)
+		{
+			result = -3;
 			continue;
+		}
 
 		FILE * destination = fopen(filepath, "wb");
 		if(destination == NULL)
 		{
 			fclose(source);
+			result = -3;
 			continue;
 		}
 
@@ -573,7 +578,8 @@ extern "C" int CopyDirectory(const char *path, const char *dst)
 		}
 
 		fclose(source);
-		fclose(destination);
+		if(fclose(destination) != 0)
+			result = -5;
 	}
 
 	free(buffer);

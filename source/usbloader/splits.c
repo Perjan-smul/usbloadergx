@@ -68,12 +68,11 @@ int write_zero(int fd, off_t size)
 	memset(buf, 0, sizeof(buf));
 	while (size)
 	{
-		chunk = size;
-		if (chunk > (int) sizeof(buf)) chunk = sizeof(buf);
+		chunk = (size > (off_t) sizeof(buf)) ? (int) sizeof(buf) : (int) size;
 		ret = write(fd, buf, chunk);
 		//printf("WZ %d %d / %lld \n", ret, chunk, size);
+		if (ret != chunk) return -1;
 		size -= chunk;
-		if (ret < 0) return ret;
 	}
 	return 0;
 }

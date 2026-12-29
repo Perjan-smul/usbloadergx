@@ -147,7 +147,7 @@ bool Wad::Open(const char *wadpath)
 
 	// Read title tmd
 	p_tmd = (u8 *) malloc(header->tmd_len);
-	if(!p_tik)
+	if(!p_tmd)
 	{
 		if(showPrompt)
 			ShowError(tr("Not enough memory."));
@@ -266,7 +266,8 @@ bool Wad::WriteFile(const char *filepath, u8 *buffer, u32 len)
 	}
 
 	u32 write = fwrite(buffer, 1, len, f);
-	fclose(f);
+	if(fclose(f) != 0)
+		write = 0;
 
 	if(write != len && showPrompt)
 		ShowError(tr("Write error on file: %s"), filepath);
@@ -307,7 +308,7 @@ bool Wad::InstallContents(const char *installpath)
 	for (cnt = 0; cnt < tmd_data->num_contents; cnt++)
 	{
 		if(ProgressCanceled())
-			break;
+			return false;
 
 		if(cnt > 0)
 			offset += round_up( tmd_data->contents[cnt-1].size, 64);
@@ -555,7 +556,7 @@ bool Wad::SetTitleUID(const char *installpath, const u64 &tid)
 		if(showPrompt)
 			ShowError(tr("Not enough memory."));
 		free(uid_sys);
-		return -1;
+		return false;
 	}
 
 	uid_sys = tmp;
