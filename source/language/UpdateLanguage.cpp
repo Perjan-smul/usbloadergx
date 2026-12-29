@@ -72,12 +72,12 @@ int DownloadAllLanguageFiles()
 		{
 			char filepath[300];
 			snprintf(filepath, sizeof(filepath), "%s/%s", Settings.languagefiles_path, filename);
-			FILE * pfile = fopen(filepath, "wb");
+			FILE * pfile = OpenSafeFile(filepath);
 			if(pfile)
 			{
 				fwrite(file.data, 1, file.size, pfile);
-				fclose(pfile);
-				files_downloaded++;
+				if(CloseSafeFile(pfile, filepath))
+					files_downloaded++;
 			}
 			MEM2_free(file.data);
 		}
@@ -142,12 +142,12 @@ int UpdateLanguageFiles()
 		if (file.size > 0)
 		{
 			FILE * pfile;
-			pfile = fopen(savepath, "wb");
+			pfile = OpenSafeFile(savepath);
 			if (pfile != NULL)
 			{
 				fwrite(file.data, 1, file.size, pfile);
-				fclose(pfile);
-				done++;
+				if(CloseSafeFile(pfile, savepath))
+					done++;
 			}
 			MEM2_free(file.data);
 		}

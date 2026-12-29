@@ -260,6 +260,8 @@ bool CSettings::Load()
 	char filepath[300];
 	snprintf(filepath, sizeof(filepath), "%sGXGlobal.cfg", ConfigPath);
 
+	RestoreSafeFile(filepath);
+
 	FILE * file = fopen(filepath, "r");
 	if (!file) return false;
 
@@ -331,7 +333,7 @@ bool CSettings::Save()
 	char filedest[300];
 	snprintf(filedest, sizeof(filedest), "%sGXGlobal.cfg", ConfigPath);
 
-	FILE * file = fopen(filedest, "w");
+	FILE * file = OpenSafeFile(filedest);
 	if (!file) return false;
 
 	fprintf(file, "# USB Loader GX R%s - Main settings file\n", LOADER_REV);
@@ -547,9 +549,8 @@ bool CSettings::Save()
 	fprintf(file, "ProxyPassword = %s\n", ProxyPassword);
 	fprintf(file, "ProxyAddress = %s\n", ProxyAddress);
 	fprintf(file, "ProxyPort = %d\n", ProxyPort);
-	fclose(file);
 
-	return true;
+	return CloseSafeFile(file, filedest);
 }
 
 bool CSettings::ValidateURL(char *value, int type)
@@ -671,7 +672,8 @@ bool CSettings::SetSetting(char *name, char *value)
 	}
 	else if (strcmp(name, "password") == 0)
 	{
-		char EncryptedTxt[50];
+		// Two characters for each byte of the code
+		char EncryptedTxt[sizeof(unlockCode) * 2 - 1];
 		strlcpy(EncryptedTxt, value, sizeof(EncryptedTxt));
 		DecryptString(EncryptedTxt, unlockCode);
 

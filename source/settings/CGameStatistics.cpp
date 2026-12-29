@@ -85,6 +85,8 @@ bool CGameStatistics::Load(const char * path)
 
 	ConfigPath = filepath;
 
+	RestoreSafeFile(filepath);
+
 	FILE *file = fopen(filepath, "r");
 	if (!file) return false;
 
@@ -132,13 +134,13 @@ bool CGameStatistics::ValidVersion(FILE * file)
 bool CGameStatistics::Save()
 {
 	char filepath[300];
-	strcpy(filepath, ConfigPath.c_str());
+	strlcpy(filepath, ConfigPath.c_str(), sizeof(filepath));
 
 	char * ptr = strrchr(filepath, '/');
 	if(ptr)
 		ptr[0] = 0;
 
-	FILE * f = fopen(ConfigPath.c_str(), "w");
+	FILE * f = OpenSafeFile(ConfigPath.c_str());
 	if (!f) return false;
 
 	fprintf(f, "# USB Loader GX R%s - Game statistics file\n", LOADER_REV);
@@ -151,9 +153,8 @@ bool CGameStatistics::Save()
 		fprintf(f, "PlayCount:%d;\n", GameList[i].PlayCount);
 	}
 	fprintf(f, "# END\n");
-	fclose(f);
 
-	return true;
+	return CloseSafeFile(f, ConfigPath.c_str());
 }
 
 bool CGameStatistics::SetSetting(GameStatus & game, char *name, char *value)
@@ -220,7 +221,7 @@ void CGameStatistics::ParseLine(char *line)
 	GameStatus NewGame;
 	memset(&NewGame, 0, sizeof(GameStatus));
 
-	snprintf(NewGame.id, sizeof(NewGame.id), GameID);
+	snprintf(NewGame.id, sizeof(NewGame.id), "%s", GameID);
 
 	char * LinePtr = strchr(line, '=');
 
@@ -268,7 +269,7 @@ void CGameStatistics::SetPlayCount(const char * id, int count)
 		return;
 
 	GameStatus NewStatus;
-	snprintf(NewStatus.id, sizeof(NewStatus.id), id);
+	snprintf(NewStatus.id, sizeof(NewStatus.id), "%s", id);
 	NewStatus.FavoriteRank = 0;
 	NewStatus.PlayCount = count;
 
@@ -287,7 +288,7 @@ void CGameStatistics::SetFavoriteRank(const char * id, int rank)
 		return;
 
 	GameStatus NewStatus;
-	snprintf(NewStatus.id, sizeof(NewStatus.id), id);
+	snprintf(NewStatus.id, sizeof(NewStatus.id), "%s", id);
 	NewStatus.FavoriteRank = rank;
 	NewStatus.PlayCount = 0;
 

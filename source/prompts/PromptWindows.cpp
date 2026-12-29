@@ -1544,7 +1544,9 @@ int CodeDownload(const char *id)
 			{
 				memcpy(textCpy, file.data, file.size);
 				textCpy[file.size] = '\0';
-				validUrl = (strcasestr(textCpy, "404 Not Found") == 0);
+				// verify downloaded content - thanks airline38
+				validUrl = (strcasestr(textCpy, "404 Not Found") == 0) &&
+							(strncmp(textCpy, id, 4) == 0 || strncmp(textCpy + 3, id, 4) == 0);
 				delete [] textCpy;
 			}
 
@@ -1555,34 +1557,15 @@ int CodeDownload(const char *id)
 			}
 			else
 			{
-				FILE * pfile = fopen(txtpath, "wb");
+				FILE * pfile = OpenSafeFile(txtpath);
 				if (pfile)
-				{
 					fwrite(file.data, 1, file.size, pfile);
-					fclose(pfile);
-					
-					// verify downloaded content - thanks airline38
-					pfile = fopen(txtpath, "rb");
-					if (pfile)
-					{
-						char target[7];
-						fseek(pfile, 0, SEEK_SET);
-						fread(target, sizeof(char), 7, pfile);
-						fclose(pfile);
-						//printf("target=%s  game id=%s\n",target,id);
-						if (strncmp(target, id, 4) == 0 || strncmp(target + 3, id, 4) == 0)
-						{
-							snprintf(txtpath + txtLen, sizeof(txtpath) - txtLen, "%s", tr(" has been saved, but you might need to edit some cheats from a computer." ));
-							WindowPrompt(0, txtpath, tr( "OK" ));
-							ret = 0;
-						}
-						else
-						{
-							RemoveFile(txtpath);
-							snprintf(codeurl, sizeof(codeurl), "%s.txt%s", id, tr( " is not on the server." ));
-							WindowPrompt(tr( "Error:" ), codeurl, tr( "OK" ));
-						}
-					}
+
+				if (CloseSafeFile(pfile, txtpath))
+				{
+					snprintf(txtpath + txtLen, sizeof(txtpath) - txtLen, "%s", tr(" has been saved, but you might need to edit some cheats from a computer." ));
+					WindowPrompt(0, txtpath, tr( "OK" ));
+					ret = 0;
 				}
 				else
 					WindowPrompt(tr("Error:"), tr("Could not write file."), tr( "OK" ));

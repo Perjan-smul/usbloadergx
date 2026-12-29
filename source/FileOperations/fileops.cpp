@@ -32,6 +32,7 @@
 #include <string>
 #include <gccore.h>
 #include <sys/dir.h>
+#include <sys/stat.h>
 #include <dirent.h>
 #include <unistd.h>
 #include <vector>
@@ -600,4 +601,85 @@ u64 GetDirectorySize(const char *path)
 		totalSize += dir.GetFilesize(i);
 
 	return totalSize;
+}
+
+/****************************************************************************
+ * Safe file writing
+ *
+ * The file is written to filepath.tmp first. The old file is kept
+ * as filepath.bak until the new file is in place, because
+ * FAT can't replace an existing file with a rename.
+ ***************************************************************************/
+extern "C" FILE *OpenSafeFile(const char *filepath)
+{
+	if(!filepath)
+		return NULL;
+
+	return fopen((std::string(filepath) + ".tmp").c_str(), "wb");
+}
+
+extern "C" bool ReplaceWithTempFile(const char *filepath)
+{
+	std::string tmpPath = std::string(filepath) + ".tmp";
+	std::string bakPath = std::string(filepath) + ".bak";
+	struct stat filestat;
+
+	bool exists = (stat(filepath, &filestat) == 0);
+	if(exists)
+	{
+		remove(bakPath.c_str());
+		if(rename(filepath, bakPath.c_str()) != 0)
+		{
+			remove(tmpPath.c_str());
+			return false;
+		}
+	}
+
+	if(rename(tmpPath.c_str(), filepath) != 0)
+	{
+		if(exists)
+			rename(bakPath.c_str(), filepath);
+		remove(tmpPath.c_str());
+		return false;
+	}
+
+	remove(bakPath.c_str());
+	return true;
+}
+
+extern "C" bool CloseSafeFile(FILE *f, const char *filepath)
+{
+	if(!f || !filepath)
+		return false;
+
+	bool written = (ferror(f) == 0);
+	if(fclose(f) != 0)
+		written = false;
+
+	if(!written)
+	{
+		remove((std::string(filepath) + ".tmp").c_str());
+		return false;
+	}
+
+	return ReplaceWithTempFile(filepath);
+}
+
+extern "C" void RestoreSafeFile(const char *filepath)
+{
+	if(!filepath)
+		return;
+
+	std::string bakPath = std::string(filepath) + ".bak";
+	struct stat filestat;
+
+	//! An empty file could've been created while searching for the config path
+	if(stat(filepath, &filestat) == 0 && filestat.st_size > 0)
+		return;
+
+	if(stat(bakPath.c_str(), &filestat) != 0 || filestat.st_size == 0)
+		return;
+
+	remove(filepath);
+	rename(bakPath.c_str(), filepath);
 }

@@ -28,6 +28,7 @@
 #ifndef _FILEOPS_H_
 #define _FILEOPS_H_
 
+#include <stdio.h>
 #include <gctypes.h>
 
 #ifdef __cplusplus
@@ -46,6 +47,13 @@ int CopyDirectory(const char *path, const char *dst);
 bool RenameFile(const char * srcpath, const char * destpath);
 bool RemoveFile(const char * filepath);
 bool RemoveDirectory(const char *path);
+//! Write to a temporary file, the existing file is only replaced by CloseSafeFile() if everything was written
+FILE *OpenSafeFile(const char *filepath);
+bool CloseSafeFile(FILE *f, const char *filepath);
+//! Same as CloseSafeFile() for a complete "filepath.tmp" that's already closed
+bool ReplaceWithTempFile(const char *filepath);
+//! Restore the previous file if replacing it was interrupted
+void RestoreSafeFile(const char *filepath);
 
 #ifdef __cplusplus
 }
