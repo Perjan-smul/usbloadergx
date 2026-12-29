@@ -175,13 +175,21 @@ int get_frag_list_for_file(char *fname, u8 *id, const u8 wbfs_part_fs, const u32
 	strncpy(fname_buf, fname, PATH_MAX - 1);
 	fname_buf[PATH_MAX - 1] = '\0';
 
-	if (strcasecmp(strrchr(fname,'.'), ".wbfs") == 0) {
+	// don't use the list of a previous game
+	SAFE_FREE(frag_list);
+
+	char *ext = strrchr(fname,'.');
+	if (ext && strcasecmp(ext, ".wbfs") == 0) {
 		is_wbfs = 1;
 	}
 
 	fs = malloc(sizeof(FragList));
 	fa = malloc(sizeof(FragList));
 	fw = malloc(sizeof(FragList));
+	if (!fs || !fa || !fw) {
+		ret_val = -7;
+		goto out;
+	}
 
 	frag_init(fa, MAX_FRAG);
 
@@ -227,10 +235,19 @@ int get_frag_list_for_file(char *fname, u8 *id, const u8 wbfs_part_fs, const u32
 			WBFS_CloseDisc(d);
 			if (ret) { ret_val = -5; goto out; }
 		}
-		frag_concat(fa, fs);
+		// the game would be incomplete without all fragments
+		ret = frag_concat(fa, fs);
+		if (ret) {
+			ret_val = ret;
+			goto out;
+		}
 	}
 
 	frag_list = memalign(32, (sizeof(FragList)+31)&(~31));
+	if (!frag_list) {
+		ret_val = -7;
+		goto out;
+	}
 	frag_init(frag_list, MAX_FRAG);
 	if (is_wbfs) {
 		// if wbfs file format, remap.
@@ -238,8 +255,8 @@ int get_frag_list_for_file(char *fname, u8 *id, const u8 wbfs_part_fs, const u32
 		if (!d) { ret_val = -4; goto out; }
 		frag_init(fw, MAX_FRAG);
 		ret = wbfs_get_fragments(d, &frag_append, fw, sector_size);
-		if (ret) { ret_val = -5; goto out; }
 		WBFS_CloseDisc(d);
+		if (ret) { ret_val = -5; goto out; }
 		// DEBUG: frag_list->num = MAX_FRAG-10; // stress test
 		ret = frag_remap(frag_list, fw, fa);
 		if (ret) { ret_val = -6; goto out; }

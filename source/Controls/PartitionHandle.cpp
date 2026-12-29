@@ -48,6 +48,8 @@ extern "C"
 #define CACHE 32
 #define SECTORS 64
 
+#define MAX_GPT_ENTRIES 1024 /* Usually 128 */
+
 static inline const char *PartFromType(int type)
 {
 	switch (type)
@@ -115,7 +117,8 @@ PartitionHandle::~PartitionHandle()
 	UnMountAll();
 
 	// Shutdown device
-	interface->shutdown();
+	if (interface)
+		interface->shutdown();
 }
 
 bool PartitionHandle::IsMounted(int pos)
@@ -419,6 +422,15 @@ int PartitionHandle::CheckGPT(u8 PartNum)
 	gpt_header->part_entries = le32(gpt_header->part_entries);
 	gpt_header->part_entry_size = le32(gpt_header->part_entry_size);
 	gpt_header->part_entry_checksum = le32(gpt_header->part_entry_checksum);
+
+	// A damaged table would cause an endless loop
+	if (gpt_header->part_entry_size < sizeof(GUID_PART_ENTRY) || gpt_header->part_entry_size > BYTES_PER_SECTOR)
+	{
+		free(gpt_header);
+		return -1;
+	}
+	if (gpt_header->part_entries > MAX_GPT_ENTRIES)
+		gpt_header->part_entries = MAX_GPT_ENTRIES;
 
 	u8 *sector_buf = (u8 *)malloc(MAX_BYTES_PER_SECTOR);
 	if (!sector_buf)

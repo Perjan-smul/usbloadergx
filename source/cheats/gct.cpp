@@ -225,11 +225,13 @@ bool GCTCheats::IsCode(const char *str)
 
 bool GCTCheats::IsCheatIncluded(int iCheat, const unsigned char *gctBuf, unsigned int gctSize)
 {
-	if(!gctBuf || (unsigned int)iCheat >= cheatList.size())
+	if(!gctBuf || (unsigned int)iCheat >= cheatList.size() || gctSize < sizeof(GCT_Header) + sizeof(GCT_Footer))
 		return false;
 
 	std::vector<unsigned int> &Cheat = cheatList[iCheat].sCheats;
-	int len = Cheat.size() * sizeof(unsigned int);
+	unsigned int len = Cheat.size() * sizeof(unsigned int);
+	if(len == 0)
+		return false;
 
 	for(unsigned int i = sizeof(GCT_Header); i + len <= gctSize - sizeof(GCT_Footer); i += 4)
 	{

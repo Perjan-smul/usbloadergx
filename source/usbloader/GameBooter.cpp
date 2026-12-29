@@ -241,10 +241,10 @@ int GameBooter::SetupDisc(struct discHdr &gameHeader)
 			return ret;
 		DeviceHandler::Instance()->UnMountSD();
 		ret = set_frag_list(gameHeader.id, Settings.SDMode);
+		DeviceHandler::Instance()->MountSD();
 		if (ret < 0)
 			return ret;
 		gprintf("%s set to game\n", Settings.SDMode ? "SD" : "USB");
-		DeviceHandler::Instance()->MountSD();
 	}
 
 	gprintf("Disc_Open()...");
