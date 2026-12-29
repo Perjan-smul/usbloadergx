@@ -21,6 +21,9 @@
  * 3. This notice may not be removed or altered from any source
  * distribution.
  ***************************************************************************/
+#include <string.h>
+#include <algorithm>
+
 #include "Wiinnertag.h"
 #include "FileOperations/fileops.h"
 #include "settings/CSettings.h"
@@ -67,18 +70,19 @@ bool Wiinnertag::Send(const char *gameID)
 	if (!IsNetworkInit())
 		return false;
 
-	char sendURL[1024];
-
 	for (u32 i = 0; i < tagList.size(); ++i)
 	{
-		strcpy(sendURL, tagList[i].first.c_str());
+		// Large enough even if the URL only consists of placeholders
+		size_t maxlen = std::max(strlen(gameID), tagList[i].second.size()) + 1;
+		std::vector<char> sendURL(tagList[i].first.size() * maxlen + 1);
+		strcpy(&sendURL[0], tagList[i].first.c_str());
 
-		replaceString(sendURL, "{ID6}", gameID);
-		replaceString(sendURL, "{KEY}", tagList[i].second.c_str());
+		replaceString(&sendURL[0], "{ID6}", gameID);
+		replaceString(&sendURL[0], "{KEY}", tagList[i].second.c_str());
 
 		struct download file = {};
 		file.skip_response = true;
-		downloadfile(sendURL, &file);
+		downloadfile(&sendURL[0], &file);
 	}
 
 	return true;

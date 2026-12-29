@@ -57,7 +57,8 @@ int DownloadFileToPath(const char *url, const char *dest, const bool showprogres
 {
 	if (showprogress)
 	{
-		const char *filename = strrchr(url, '/') + 1;
+		const char *filename = strrchr(url, '/');
+		filename = filename ? filename + 1 : url;
 		ProgressCancelEnable(true);
 		StartProgress(tr("Downloading file..."), 0, filename, true, true);
 	}
@@ -77,9 +78,20 @@ int DownloadFileToPath(const char *url, const char *dest, const bool showprogres
 			ProgressCancelEnable(false);
 			return -7;
 		}
-		fwrite(file.data, 1, file.size, savefile);
-		fclose(savefile);
+		bool saved = (fwrite(file.data, 1, file.size, savefile) == file.size);
+		if (fclose(savefile) != 0)
+			saved = false;
 		MEM2_free(file.data);
+		if (!saved)
+		{
+			// Don't leave an incomplete file behind if the device is full
+			RemoveFile(dest);
+			if (showprogress)
+				ShowError(tr("Can't write to destination."));
+			ProgressStop();
+			ProgressCancelEnable(false);
+			return -8;
+		}
 	}
 	if (showprogress)
 	{
@@ -96,7 +108,8 @@ static bool CheckNewGameTDBVersion(const char *url)
 	file.gametdbcheck = true;
 	downloadfile(url, &file);
 
-	if (file.gametdbcheck <= 0)
+	// It's still 1 (true) if the request failed
+	if (file.gametdbcheck <= 1)
 		return false;
 
 	std::string Filepath(Settings.titlestxt_path);
@@ -202,9 +215,11 @@ int ApplicationDownload()
 	if (file.size > 0)
 	{
 		// First line of the text file is the revisionc
-		newrev = atoi((char *)file.data);
+		// The downloaded data isn't null terminated
+		std::string text(file.data, file.size);
+		newrev = atoi(text.c_str());
 		// 2nd line of the text file is the url
-		char *ptr = strchr((char *)file.data, '\n');
+		const char *ptr = strchr(text.c_str(), '\n');
 		while (ptr && (*ptr == '\r' || *ptr == '\n' || *ptr == ' '))
 			ptr++;
 		while (ptr && *ptr != '\0' && *ptr != '\r' && *ptr != '\n')
@@ -263,9 +278,27 @@ int ApplicationDownload()
 		RemoveFile(tmppath);
 #else
 		gprintf("%s\n%s\n", realpath, tmppath);
-		RemoveFile(realpath);
-		if (!RenameFile(tmppath, realpath))
+		// Keep the old file until the new one is in place
+		char bakpath[250];
+		snprintf(bakpath, sizeof(bakpath), "%sboot.bak", Settings.ConfigPath);
+		bool backup = false;
+		if (CheckFile(realpath))
+		{
+			RemoveFile(bakpath);
+			backup = RenameFile(realpath, bakpath);
+		}
+		if (RenameFile(tmppath, realpath))
+		{
+			if (backup)
+				RemoveFile(bakpath);
+		}
+		else
+		{
 			update_error = true;
+			if (backup)
+				RenameFile(bakpath, realpath);
+			RemoveFile(tmppath);
+		}
 #endif
 	}
 

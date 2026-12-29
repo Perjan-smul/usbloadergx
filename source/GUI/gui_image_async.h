@@ -2,6 +2,9 @@
 #define _GUIIMAGEASYNC_H_
 
 #include <vector>
+#include <gctypes.h>
+#include <ogc/mutex.h>
+#include <ogc/cond.h>
 #include "gui.h"
 
 typedef GuiImageData * (*ImageLoaderCallback)(void *arg);
@@ -28,9 +31,9 @@ class GuiImageAsync: public GuiImage
 		static std::vector<GuiImageAsync *> List;
 		static lwp_t Thread;
 		static mutex_t ListLock;
-		static GuiImageAsync * InUse;
+		static cond_t ListCond;
+		static GuiImageAsync * volatile InUse;
 		static u32 ThreadCount;
-		static bool ThreadSleep;
 		static bool CloseThread;
 };
 

@@ -401,6 +401,8 @@ s32 wbfs_add_disc(wbfs_t*p, read_wiidisc_callback_t read_src_wii_disc, void *cal
 	int retval = -1;
 	int num_wbfs_sect_to_copy;
 	u32 last_used;
+	int io_error = 0;
+	u32 bl = 0;
 	used = wbfs_malloc( p->n_wii_sec_per_disc );
 
 	if (!used)
@@ -471,14 +473,19 @@ s32 wbfs_add_disc(wbfs_t*p, read_wiidisc_callback_t read_src_wii_disc, void *cal
 	if (spinner) spinner(0, tot);
 	for (i = 0; i < num_wbfs_sect_to_copy; i++)
 	{
-		u16 bl = 0;
+		bl = 0;
 		if (copy_1_1 || block_used(used, i, wii_sec_per_wbfs_sect))
 		{
 			u16 j;
 
 			bl = alloc_block(p);
-			if (bl == 0xffff)
-			ERROR( "no space left on device (disc full)" );
+			if (bl == ~0U)
+			{
+				wbfs_error("no space left on device (disc full)");
+				bl = 0;
+				io_error = 1;
+				break;
+			}
 			for (j = 0; j < wii_sec_per_wbfs_sect; j++)
 			{
 				u32 offset = (i * (p->wbfs_sec_sz >> 2)) + (j * (p->wii_sec_sz >> 2));
@@ -496,26 +503,41 @@ s32 wbfs_add_disc(wbfs_t*p, read_wiidisc_callback_t read_src_wii_disc, void *cal
 						spinner(tot, tot);
 						break;
 					}
-					//ERROR("read error");
 					printf("\rWARNING: read (%u) error (%d)\n", (unsigned int)offset, ret);
+					// the game would be damaged without this data, unused sectors don't matter
+					u32 wii_sec = i * wii_sec_per_wbfs_sect + j;
+					if (wii_sec < p->n_wii_sec_per_disc && used[wii_sec])
+					{
+						io_error = 1;
+						break;
+					}
+					wbfs_memset(copy_buffer, 0, p->wii_sec_sz);
 				}
 
 				//fix the partition table
 				if (offset == (0x40000 >> 2)) wd_fix_partition_table(d, sel, copy_buffer);
-				p->write_hdsector(p->callback_data, p->part_lba + bl * (p->wbfs_sec_sz / p->hd_sec_sz) + j
-						* (p->wii_sec_sz / p->hd_sec_sz), p->wii_sec_sz / p->hd_sec_sz, copy_buffer);
+				if (p->write_hdsector(p->callback_data, p->part_lba + bl * (p->wbfs_sec_sz / p->hd_sec_sz) + j
+						* (p->wii_sec_sz / p->hd_sec_sz), p->wii_sec_sz / p->hd_sec_sz, copy_buffer))
+				{
+					wbfs_error("write error");
+					io_error = 1;
+					break;
+				}
 				cur++;
 				if (spinner) spinner(cur, tot);
 			}
 		}
-		if (install_abort_signal)
+		if (install_abort_signal || io_error)
 			break;
 		info->wlba_table[i] = wbfs_htons( bl );
 	}
 
-	if(install_abort_signal)
+	if(install_abort_signal || io_error)
 	{
 		int n;
+		// the current block isn't in the table yet
+		if (bl)
+			free_block(p, bl);
 		for(n = 0; n < i; n++)
 		{
 			u32 iwlba = wbfs_ntohs(info->wlba_table[n]);
@@ -529,7 +551,7 @@ s32 wbfs_add_disc(wbfs_t*p, read_wiidisc_callback_t read_src_wii_disc, void *cal
 	int disc_info_sz_lba = p->disc_info_sz >> p->hd_sec_sz_s;
 	p->write_hdsector(p->callback_data, p->part_lba + 1 + discn * disc_info_sz_lba, disc_info_sz_lba, info);
 	wbfs_sync(p);
-	retval = 0;
+	retval = io_error ? -1 : 0;
 	error: if (d) wd_close_disc(d);
 	if (used) wbfs_free( used );
 	if (info) wbfs_iofree( info );

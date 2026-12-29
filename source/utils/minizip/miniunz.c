@@ -14,7 +14,9 @@
 #include <unistd.h>
 #include <utime.h>
 
+#include <gctypes.h>
 #include "miniunz.h"
+#include "utils/StringTools.h"
 
 #define CASESENSITIVITY (0)
 #define WRITEBUFFERSIZE (8192)
@@ -73,7 +75,10 @@ int makedir(char *newdir)
 
 static char *fullfilename(const char *basedir, char *filename)
 {
-	char *file = (char *)malloc(strlen(basedir) + strlen(filename) + 1);
+	// Separator + null terminator
+	char *file = (char *)malloc((basedir ? strlen(basedir) : 0) + strlen(filename) + 2);
+	if (file == NULL)
+		return NULL;
 	if (basedir == NULL)
 	{
 		strcpy(file, filename);
@@ -100,13 +105,18 @@ static int do_extract_currentfile(unzFile uf, const int *popt_extract_without_pa
 	uInt size_buf;
 
 	unz_file_info file_info;
-	err = unzGetCurrentFileInfo(uf, &file_info, filename_inzip, sizeof(filename_inzip), NULL, 0, NULL, 0);
+	err = unzGetCurrentFileInfo(uf, &file_info, filename_inzip, sizeof(filename_inzip) - 1, NULL, 0, NULL, 0);
+	filename_inzip[sizeof(filename_inzip) - 1] = '\0';
 
 	if (err != UNZ_OK)
 	{
 		//printf("error %d with zipfile in unzGetCurrentFileInfo\n", err);
 		return err;
 	}
+
+	// Never write outside of the destination directory
+	if (!isSafeArchivePath(filename_inzip))
+		return UNZ_OK;
 
 	size_buf = WRITEBUFFERSIZE;
 	buf = (void *)malloc(size_buf);
@@ -118,6 +128,11 @@ static int do_extract_currentfile(unzFile uf, const int *popt_extract_without_pa
 
 	p = filename_withoutpath = filename_inzip;
 	filename_withpath = fullfilename(basedir, filename_inzip);
+	if (filename_withpath == NULL)
+	{
+		free(buf);
+		return UNZ_INTERNALERROR;
+	}
 	while ((*p) != '\0')
 	{
 		if (((*p) == '/') || ((*p) == '\\'))
@@ -129,17 +144,8 @@ static int do_extract_currentfile(unzFile uf, const int *popt_extract_without_pa
 	{
 		if ((*popt_extract_without_path) == 0)
 		{
-
-			// Fix the path, this will fail if the directoryname is the same as the first filename in the zip
-			char *path = (char *)malloc(strlen(filename_withpath));
-			strcpy(path, filename_withpath);
-			char *ptr = strstr(path, filename_withoutpath);
-			*ptr = '\0';
-
-			//printf("creating directory: %s\n", path);
-			mymkdir(path);
-
-			free(path);
+			//printf("creating directory: %s\n", filename_withpath);
+			makedir(filename_withpath);
 		}
 	}
 	else
@@ -201,13 +207,14 @@ static int do_extract_currentfile(unzFile uf, const int *popt_extract_without_pa
 				char c = *(filename_withoutpath - 1);
 				*(filename_withoutpath - 1) = '\0';
 
-				// Fix the path, this will fail if the directoryname is the same as the first filename in the zip
-				char *path = (char *)malloc(strlen(write_filename) + 1);
-				strcpy(path, write_filename);
-				char *ptr = strstr(path, filename_withoutpath);
-				*ptr = '\0';
-				makedir(path);
-				free(path);
+				// The filename is always at the end of the path
+				char *path = strdup(write_filename);
+				if (path != NULL)
+				{
+					path[strlen(path) - strlen(filename_withoutpath)] = '\0';
+					makedir(path);
+					free(path);
+				}
 
 				*(filename_withoutpath - 1) = c;
 				fout = fopen(write_filename, "wb");

@@ -40,7 +40,7 @@ const char * fmt(const char * format, ...)
 	va_start(va, format);
 	if((vasprintf(&tmp, format, va) >= 0) && tmp)
 	{
-		snprintf(strChar, sizeof(strChar), tmp);
+		snprintf(strChar, sizeof(strChar), "%s", tmp);
 		free(tmp);
 		va_end(va);
 		return (const char *) strChar;
@@ -72,7 +72,7 @@ const wchar_t * wfmt(const char * format, ...)
 	{
 		int	bt;
 		int strlength = strlen(tmp);
-		bt = mbstowcs(strWChar, tmp, (strlength < 512) ? strlength : 512 );
+		bt = mbstowcs(strWChar, tmp, (strlength < 511) ? strlength : 511 );
 		free(tmp);
 		tmp = 0;
 
@@ -112,7 +112,7 @@ int strtokcmp(const char * string, const char * compare, const char * separator)
 		return -1;
 
 	char TokCopy[512];
-	strcpy(TokCopy, compare);
+	snprintf(TokCopy, sizeof(TokCopy), "%s", compare);
 
 	char * strTok = strtok(TokCopy, separator);
 
@@ -158,9 +158,9 @@ int replaceString(char *string, const char *replace, const char *replacement)
 	char *ptr;
 	int replacelen = strlen(replace);
 
-	for(ptr = strCpy; *ptr != 0; string++, ptr++)
+	for(ptr = strCpy; *ptr != 0; )
 	{
-		if(strncasecmp(ptr, replace, replacelen) == 0)
+		if(replacelen > 0 && strncasecmp(ptr, replace, replacelen) == 0)
 		{
 			const char *ptr2 = replacement;
 			while(*ptr2 != 0)
@@ -171,8 +171,12 @@ int replaceString(char *string, const char *replace, const char *replacement)
 			}
 			ptr += replacelen;
 		}
-
-		*string = *ptr;
+		else
+		{
+			*string = *ptr;
+			string++;
+			ptr++;
+		}
 	}
 
 	*string = 0;
@@ -180,4 +184,24 @@ int replaceString(char *string, const char *replace, const char *replacement)
 	free(strCpy);
 
 	return 0;
+}
+
+//! Check that a path from an archive stays inside of the destination directory
+bool isSafeArchivePath(const char *path)
+{
+	if(!path || *path == 0 || *path == '/' || *path == '\\' || strchr(path, ':'))
+		return false;
+
+	while(*path != 0)
+	{
+		size_t len = strcspn(path, "/\\");
+		if(len == 2 && path[0] == '.' && path[1] == '.')
+			return false;
+
+		path += len;
+		if(*path != 0)
+			path++;
+	}
+
+	return true;
 }

@@ -213,9 +213,14 @@ int ImageDownloader::DownloadProcess(int TotalDownloadCount)
 		FILE *pfile = fopen(imgPath, "wb");
 		if (pfile != NULL)
 		{
-			fwrite(file.data, 1, file.size, pfile);
-			fclose(pfile);
-			MissingImagesCount--;
+			bool saved = (fwrite(file.data, 1, file.size, pfile) == file.size);
+			if (fclose(pfile) != 0)
+				saved = false;
+
+			if (saved)
+				MissingImagesCount--;
+			else
+				RemoveFile(imgPath);
 		}
 		MEM2_free(file.data);
 		gprintf(" - Saved %s%s\n", MissingImages[i].gameID.c_str(), MissingImages[i].fileExt);
@@ -226,6 +231,14 @@ int ImageDownloader::DownloadProcess(int TotalDownloadCount)
 	}
 
 	return MissingImages.size();
+}
+
+//! Free data that isn't a valid image so that it won't be saved
+static void DiscardDownload(struct download *file)
+{
+	MEM2_free(file->data);
+	file->data = NULL;
+	file->size = 0;
 }
 
 void ImageDownloader::DownloadImage(const char *url, const char *gameID, const char *fileExt, struct download *file)
@@ -249,6 +262,7 @@ void ImageDownloader::DownloadImage(const char *url, const char *gameID, const c
 			return;
 
 		gprintf(" - Not found\n");
+		DiscardDownload(file);
 		return;
 	}
 
@@ -289,7 +303,7 @@ void ImageDownloader::DownloadImage(const char *url, const char *gameID, const c
 		default:  // Custom games?
 			sprintf(region, "EN");
 	}
-	sprintf(downloadURL, "%s%s/%s.png", url, region, gameID);
+	snprintf(downloadURL, sizeof(downloadURL), "%s%s/%s.png", url, region, gameID);
 	gprintf(" - Trying: %s\n", downloadURL);
 	downloadfile(downloadURL, file);
 	if (VALID_IMAGE(file))
@@ -317,7 +331,7 @@ void ImageDownloader::DownloadImage(const char *url, const char *gameID, const c
 	}
 	if (syslang[0] != '\0' && strncmp(syslang, region, 2) != 0)
 	{
-		sprintf(downloadURL, "%s%s/%s.png", url, syslang, gameID);
+		snprintf(downloadURL, sizeof(downloadURL), "%s%s/%s.png", url, syslang, gameID);
 		gprintf(" - Trying: %s\n", downloadURL);
 		downloadfile(downloadURL, file);
 		if (VALID_IMAGE(file))
@@ -355,7 +369,7 @@ void ImageDownloader::DownloadImage(const char *url, const char *gameID, const c
 	}
 	if (gameregion[0] != '\0' && strncmp(gameregion, region, 2) != 0 && strncmp(gameregion, syslang, 2) != 0)
 	{
-		sprintf(downloadURL, "%s%s/%s.png", url, gameregion, gameID);
+		snprintf(downloadURL, sizeof(downloadURL), "%s%s/%s.png", url, gameregion, gameID);
 		gprintf(" - Trying: %s\n", downloadURL);
 		downloadfile(downloadURL, file);
 		if (VALID_IMAGE(file))
@@ -367,7 +381,7 @@ void ImageDownloader::DownloadImage(const char *url, const char *gameID, const c
 	{
 		if (strncmp(region, "US", 2) != 0)
 		{
-			sprintf(downloadURL, "%sUS/%s.png", url, gameID);
+			snprintf(downloadURL, sizeof(downloadURL), "%sUS/%s.png", url, gameID);
 			gprintf(" - Trying: %s\n", downloadURL);
 			downloadfile(downloadURL, file);
 			if (VALID_IMAGE(file))
@@ -378,7 +392,7 @@ void ImageDownloader::DownloadImage(const char *url, const char *gameID, const c
 	// The game might only have an English cover available
 	if (strncmp(region, "EN", 2) != 0)
 	{
-		sprintf(downloadURL, "%sEN/%s.png", url, gameID);
+		snprintf(downloadURL, sizeof(downloadURL), "%sEN/%s.png", url, gameID);
 		gprintf(" - Trying: %s\n", downloadURL);
 		downloadfile(downloadURL, file);
 		if (VALID_IMAGE(file))
@@ -409,6 +423,7 @@ void ImageDownloader::DownloadImage(const char *url, const char *gameID, const c
 		return;
 
 	gprintf(" - Not found\n");
+	DiscardDownload(file);
 }
 
 void ImageDownloader::CreateCSVLog()

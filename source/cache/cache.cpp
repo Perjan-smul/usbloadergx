@@ -252,6 +252,12 @@ void SaveGameHeaderCache(std::vector<struct discHdr> &list, std::vector<std::str
 	{
 		memset(&gtmp, 0, sizeof(gcCache));
 		gtmp.header = list[i];
+		if (plist[i].size() >= sizeof(gtmp.path))
+		{
+			// The path doesn't fit, so don't use a cache for this list
+			RemoveFile(path.c_str());
+			return;
+		}
 		strcpy((char *)gtmp.path, plist[i].c_str());
 		gcctmp.push_back(gtmp);
 	}

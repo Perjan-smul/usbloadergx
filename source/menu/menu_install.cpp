@@ -71,7 +71,7 @@ int MenuGCInstall()
 
 	//! setup dumper settings
 	gcDumper.SetCompressed(Settings.GCInstallCompressed);
-	gcDumper.SetCompressed(Settings.GCInstallAligned);
+	gcDumper.SetForceAlign(Settings.GCInstallAligned);
 
 	//! If a different main path than the SD path is selected ask where to install
 	int destination = Settings.SDMode ? 2 : 1;
@@ -106,14 +106,11 @@ int MenuGCInstall()
 		if(GCGames::Instance()->IsInstalled((char *)gcDumper.GetDiscHeaders().at(installGames[i]).id, gcDumper.GetDiscHeaders().at(installGames[i]).disc_no))
 		{
 			WindowPrompt(tr("Game Is Already Installed:"), gcDumper.GetDiscHeaders().at(installGames[i]).title, tr("OK"));
-			if(i+1 < installGames.size()) {
+			if(i+1 < installGames.size())
 				continue;
-			}
-			else if(i == 0)
-			{
-				result = MENU_DISCLIST;
-				break;
-			}
+
+			result = MENU_DISCLIST;
+			break;
 		}
 
 		// Check Disc2 installation format (DML 2.6+ auto-swap feature doesn't work with extracted game format)
@@ -122,14 +119,11 @@ int MenuGCInstall()
 			int choice = WindowPrompt(tr(gcDumper.GetDiscHeaders().at(installGames[i]).title), tr("Disc2 needs to be installed in uncompressed format to work with DM(L) v2.6+, are you sure you want to install in compressed format?"), tr("Yes"), tr("Cancel"));
 			if(choice == 0)
 			{
-				if(i+1 < installGames.size()) {
+				if(i+1 < installGames.size())
 					continue;
-				}
-				else if(i == 0)
-				{
-					result = MENU_DISCLIST;
-					break;
-				}
+
+				result = MENU_DISCLIST;
+				break;
 			}
 		}
 
@@ -138,7 +132,7 @@ int MenuGCInstall()
 		char installedGamePath[512];
 		if(GCGames::Instance()->IsInstalled((char *)gcDumper.GetDiscHeaders().at(installGames[i]).id, gcDumper.GetDiscHeaders().at(installGames[i]).disc_no == 0 ? 1 : 0))
 		{
-			snprintf(installedGamePath, sizeof(installedGamePath), GCGames::Instance()->GetPath((char *)gcDumper.GetDiscHeaders().at(installGames[i]).id));
+			snprintf(installedGamePath, sizeof(installedGamePath), "%s", GCGames::Instance()->GetPath((char *)gcDumper.GetDiscHeaders().at(installGames[i]).id));
 			char *pathPtr = strrchr(installedGamePath, '/');
 			if(pathPtr) *pathPtr = 0;
 		}
@@ -269,17 +263,15 @@ int MenuInstall()
 
 	if (choice == 1)
 	{
-		sprintf(gametxt, "%s", tr( "Installing Game:" ));
-
 		if (gamesize/GB_SIZE > freespace)
 		{
-			char errortxt[50];
-			sprintf(errortxt, "%s: %.2fGB, %s: %.2fGB", tr( "Game Size" ), gamesize/GB_SIZE, tr( "Free Space" ), freespace);
+			char errortxt[256];
+			snprintf(errortxt, sizeof(errortxt), "%s: %.2fGB, %s: %.2fGB", tr( "Game Size" ), gamesize/GB_SIZE, tr( "Free Space" ), freespace);
 			WindowPrompt(tr( "Not Enough Free Space!" ), errortxt, tr( "OK" ));
 		}
 		else
 		{
-			StartProgress(gametxt, headerdisc.title, 0, true, true);
+			StartProgress(tr( "Installing Game:" ), headerdisc.title, 0, true, true);
 			ProgressCancelEnable(true);
 			ret = WBFS_AddGame();
 			ProgressCancelEnable(false);

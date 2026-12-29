@@ -91,7 +91,7 @@ expand_escape(const char *str)
 				++cp;
 				break;
 			case '\\':
-				*rp = '\\';
+				*rp++ = '\\';
 				++cp;
 				break;
 			case '0':
@@ -116,7 +116,7 @@ expand_escape(const char *str)
 						ch += *cp++ - '0';
 					}
 				}
-				*rp = ch;
+				*rp++ = ch;
 			}
 				break;
 			default:

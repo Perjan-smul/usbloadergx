@@ -197,8 +197,17 @@ s32 Wbfs_Fat::AddGame(void)
 	wbfs_trim(part);
 	ClosePart(part);
 
-	if (install_abort_signal)
-		RemoveGame(header.id);
+	if (install_abort_signal || ret < 0)
+	{
+		// The game isn't in the game list yet, so remove the incomplete files by path
+		char fname[MAX_FAT_PATH];
+		Filename(header.id, fname, sizeof(fname), path);
+		split_create(&split, fname, 0, 0, true);
+		split_close(&split);
+		// Only removes the directory if it's empty
+		if (Settings.InstallToDir)
+			remove(path);
+	}
 	if (ret < 0)
 		return ret;
 
@@ -365,7 +374,7 @@ bool Wbfs_Fat::CheckLayoutB(char *fname, int len, u8 *id, char *fname_title)
 		return false;
 	strncpy(fname_title, fname, TITLE_LEN);
 	// Cut at '['
-	fname_title[len - 8] = 0;
+	fname_title[len - 8 < TITLE_LEN ? len - 8 : TITLE_LEN - 1] = 0;
 	int n = strlen(fname_title);
 	if (n == 0)
 		return false;
@@ -756,8 +765,8 @@ void Wbfs_Fat::mk_gameid_title(struct discHdr *header, char *name, int re_space,
 	char title[100];
 	char id[7];
 
-	snprintf(id, sizeof(id), (char *)header->id);
-	snprintf(title, sizeof(title), header->title);
+	snprintf(id, sizeof(id), "%s", (char *)header->id);
+	snprintf(title, sizeof(title), "%s", header->title);
 	CleanTitleCharacters(title);
 
 	if (layout == 0)

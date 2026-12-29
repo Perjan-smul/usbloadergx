@@ -28,7 +28,8 @@
 #include "GameTDB.hpp"
 
 #define NAME_OFFSET_DB "wiitdb_offsets.bin"
-#define MAXREADSIZE 1024 * 1024 // Cache size only for parsing the offsets: 1MB
+#define MAXNODECOUNT 100000 // Sanity check for the offsets file
+#define MAXREADSIZE (1024 * 1024) // Cache size only for parsing the offsets: 1MB
 
 GameTDB::GameTDB()
 	: file(0), LangCode("EN")
@@ -115,7 +116,7 @@ bool GameTDB::LoadGameOffsets(const char *path)
 
 	fread(&NodeCount, 1, sizeof(NodeCount), fp);
 
-	if (NodeCount == 0)
+	if (NodeCount == 0 || NodeCount > MAXNODECOUNT)
 	{
 		fclose(fp);
 		bool result = ParseFile();
@@ -127,7 +128,7 @@ bool GameTDB::LoadGameOffsets(const char *path)
 
 	OffsetMap.resize(NodeCount);
 
-	if ((int)fread(&OffsetMap[0], 1, NodeCount * sizeof(GameOffsets), fp) < 0)
+	if (fread(&OffsetMap[0], 1, NodeCount * sizeof(GameOffsets), fp) != NodeCount * sizeof(GameOffsets))
 	{
 		fclose(fp);
 		bool result = ParseFile();
@@ -184,8 +185,10 @@ unsigned long long GameTDB::GetGameTDBVersion()
 
 	char TmpText[1024];
 
-	if (GetData(TmpText, 0, sizeof(TmpText)) < 0)
+	int read = GetData(TmpText, 0, sizeof(TmpText) - 1);
+	if (read < 0)
 		return 0;
+	TmpText[read] = '\0';
 
 	char *versionNode = NULL;
 	//! Try to find WiiTDB version node
@@ -198,6 +201,9 @@ unsigned long long GameTDB::GetGameTDBVersion()
 			*versionNodeEnd = '\0';
 		}
 	}
+
+	if (!versionNode)
+		return 0;
 
 	pugi::xml_document xmlDoc;
 	pugi::xml_parse_result result = xmlDoc.load_string(versionNode);
@@ -316,7 +322,14 @@ bool GameTDB::ParseFile()
 			if (!idNode || !gameEndNode)
 			{
 				//! We are in the middle of the game node, reread complete node and more
-				currentPos += (gameNode - Line);
+				if (gameNode != Line)
+					currentPos += (gameNode - Line);
+				//! The file is truncated, there's nothing more to read
+				else if (read < MAXREADSIZE)
+					currentPos += read;
+				//! The node doesn't fit in the buffer, so skip it
+				else
+					currentPos += strlen("<game name=\"");
 				fseek(file, currentPos, SEEK_SET);
 				readnew = true;
 				break;
@@ -328,7 +341,7 @@ bool GameTDB::ParseFile()
 			int size = OffsetMap.size();
 			OffsetMap.resize(size + 1);
 
-			for (i = 0; i < 7 && *idNode != '<'; ++i, ++idNode)
+			for (i = 0; i < 6 && *idNode != '<'; ++i, ++idNode)
 				OffsetMap[size].gameID[i] = *idNode;
 			OffsetMap[size].gameID[i] = '\0';
 			OffsetMap[size].gamenode = currentPos + (gameNode - Line);

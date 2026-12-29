@@ -162,8 +162,10 @@ int CheatMenu(const char * gameID)
 						else
 						{
 							CreateSubfolder(Settings.Cheatcodespath);
-							gctCheats.createGCT(vActiveCheats, gctPath);
-							WindowPrompt(tr( "GCT File created" ), NULL, tr( "OK" ));
+							if (gctCheats.createGCT(vActiveCheats, gctPath))
+								WindowPrompt(tr( "GCT File created" ), NULL, tr( "OK" ));
+							else
+								WindowPrompt(tr( "Error:" ), tr( "Could not create GCT file" ), tr( "OK" ));
 						}
 						InvalidateDiskSpaceCache();
 					}
